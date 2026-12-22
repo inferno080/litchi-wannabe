@@ -12,6 +12,7 @@ import { KIND_LABELS } from './format';
 import { Problem, Sheet } from './parts';
 import { lastSheet, rememberSheet } from './storage';
 import { toaster } from './toaster';
+import { useUpdate } from './update';
 import { Charts, Entries, EntryDetails, type Filter, Home } from './Views';
 
 type Tab = 'home' | 'entries' | 'charts';
@@ -33,6 +34,9 @@ export function App() {
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  // Reloading ends the sign-in and clears the form, so it only happens by itself without either.
+  const updateReady = useUpdate(!signedIn && !form && !busy);
 
   useEffect(() => {
     if (googleReady) prepareGoogle().catch(() => {});
@@ -163,6 +167,12 @@ export function App() {
 
       <Stack as="main" gap="5">
         {!canEdit && <Badge size="lg" borderRadius="full" alignSelf="start">View only</Badge>}
+        {updateReady && (
+          <HStack bg="bg.muted" borderRadius="xl" px="4" py="1" justify="space-between">
+            <Text fontSize="sm">A new version is ready. You’ll sign in again.</Text>
+            <Button variant="ghost" color="litchi.fg" onClick={() => location.reload()}>Update</Button>
+          </HStack>
+        )}
         {expired && (
           <HStack bg="bg.muted" borderRadius="xl" px="4" py="1" justify="space-between">
             <Text fontSize="sm">Your Google sign-in ran out.</Text>
