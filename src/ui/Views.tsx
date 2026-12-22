@@ -1,0 +1,241 @@
+import { Button, Card, chakra, Flex, Heading, HStack, Input, SimpleGrid, Stack, Stat, Text } from '@chakra-ui/react';
+import { X } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { headline, runningTotal, sum, totalBy } from '../model/stats';
+import type { Entry, Kind, Month } from '../model/types';
+import { RankedBars, RunningTotal } from './Charts';
+import { longDate, money, moneyWhole, percent } from './format';
+import { Switcher } from './parts';
+
+export interface Filter {
+  field: 'category' | 'account' | 'spentFor';
+  value: string;
+}
+
+const number = (value: unknown) => (typeof value === 'number' ? value : undefined);
+
+function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <Card.Root as="section" borderRadius="2xl" borderWidth="0">
+      <Card.Body p="5">
+        <Flex justify="space-between" align="center" mb="2" minH="8">
+          <Heading as="h2" size="md">{title}</Heading>
+          {action}
+        </Flex>
+        {children}
+      </Card.Body>
+    </Card.Root>
+  );
+}
+
+const Empty = ({ children }: { children: ReactNode }) => <Text color="fg.muted" py="3">{children}</Text>;
+
+export function Home({ month, onOpen, onSeeAll }: { month: Month; onOpen: (e: Entry) => void; onSeeAll: () => void }) {
+  const { spend, balance, cashback, rate, rest } = headline(month);
+  const spent = number(spend?.value) ?? sum(month.expenses.entries);
+  const income = month.incomes ? sum(month.incomes.entries) : null;
+  const owed = number(balance?.value);
+  const recent = month.expenses.entries.slice(-5).reverse();
+  const cashbackValue = number(cashback?.value);
+  const rateValue = number(rate?.value);
+
+  return (
+    <>
+      <Stat.Root as="section" pt="2" gap="0">
+        <Stat.Label fontSize="md">Spent this month</Stat.Label>
+        <Stat.ValueText fontSize="clamp(2.75rem, 14vw, 3.75rem)" fontWeight="700" lineHeight="1.15" letterSpacing="-0.03em" fontVariantNumeric="normal">
+          {money(spent)}
+        </Stat.ValueText>
+        {income !== null && <Stat.HelpText fontSize="md">{money(income)} came in</Stat.HelpText>}
+      </Stat.Root>
+
+      {balance && owed !== undefined && (
+        <Flex as="section" bg="litchi.solid" color="litchi.contrast" borderRadius="2xl" px="5" py="4" justify="space-between" align="baseline" wrap="wrap" columnGap="4">
+          <Text>{balance.label.replace(/\s*\(.*\)\s*$/, '')}</Text>
+          <Text fontSize="2xl" fontWeight="700">{money(Math.abs(owed))}</Text>
+        </Flex>
+      )}
+
+      {(cashbackValue !== undefined || rateValue !== undefined) && (
+        <SimpleGrid columns={2} gap="5">
+          {cashbackValue !== undefined && <Figure label="Cashback earned" value={money(cashbackValue)} />}
+          {rateValue !== undefined && <Figure label="Average cashback" value={percent(rateValue)} />}
+        </SimpleGrid>
+      )}
+
+      <Panel title="Spending so far">
+        <RunningTotal points={runningTotal(month.expenses.entries)} />
+      </Panel>
+
+      <Panel title="Latest expenses" action={<Button variant="ghost" me="-3" color="litchi.fg" onClick={onSeeAll}>See all</Button>}>
+        {recent.length ? <EntryList entries={recent} onOpen={onOpen} /> : <Empty>No expenses yet. Tap Add to enter the first one.</Empty>}
+      </Panel>
+
+      {rest.length > 0 && (
+        <Panel title="Also in your sheet">
+          <Stack gap="3">
+            {rest.map((item) => (
+              <Flex key={item.label} justify="space-between" gap="4">
+                <Text color="fg.muted">{item.label}</Text>
+                <Text fontWeight="600">{item.formatted}</Text>
+              </Flex>
+            ))}
+          </Stack>
+        </Panel>
+      )}
+    </>
+  );
+}
+
+function Figure({ label, value }: { label: string; value: string }) {
+  return (
+    <Stat.Root gap="0">
+      <Stat.Label>{label}</Stat.Label>
+      <Stat.ValueText fontVariantNumeric="normal">{value}</Stat.ValueText>
+    </Stat.Root>
+  );
+}
+
+function EntryList({ entries, onOpen }: { entries: Entry[]; onOpen: (e: Entry) => void }) {
+  return (
+    <Stack as="ul" gap="0" listStyleType="none" separator={<chakra.li aria-hidden borderTopWidth="1px" />}>
+      {entries.map((entry) => <EntryRow key={entry.row} entry={entry} onOpen={onOpen} />)}
+    </Stack>
+  );
+}
+
+function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: (e: Entry) => void }) {
+  const people = [entry.spentBy, entry.spentFor && `for ${entry.spentFor}`].filter(Boolean).join(' ');
+  const income = entry.kind === 'income';
+  return (
+    <chakra.li>
+      <chakra.button
+        type="button"
+        w="full"
+        minH="16"
+        display="flex"
+        justifyContent="space-between"
+        alignItems="center"
+        gap="4"
+        textAlign="start"
+        cursor="pointer"
+        focusRing="outside"
+        borderRadius="md"
+        onClick={() => onOpen(entry)}
+      >
+        <Stack gap="0" minW="0">
+          <Text truncate>{entry.comments || entry.category || 'No description'}</Text>
+          <Text truncate color="fg.muted" fontSize="sm">{[entry.category, people || entry.account].filter(Boolean).join(', ')}</Text>
+        </Stack>
+        <Text fontWeight="600" fontVariantNumeric="tabular-nums" color={income ? 'income' : 'fg'}>
+          {income ? '+' : ''}{money(entry.amount)}
+        </Text>
+      </chakra.button>
+    </chakra.li>
+  );
+}
+
+interface EntriesProps {
+  month: Month;
+  kind: Kind;
+  filter: Filter | null;
+  onKind: (kind: Kind) => void;
+  onClearFilter: () => void;
+  onOpen: (e: Entry) => void;
+}
+
+export function Entries({ month, kind, filter, onKind, onClearFilter, onOpen }: EntriesProps) {
+  const [query, setQuery] = useState('');
+  const all = (kind === 'income' ? month.incomes : month.expenses)?.entries ?? [];
+  const needle = query.trim().toLowerCase();
+  const shown = all.filter(
+    (e) =>
+      (!filter || (e[filter.field] || 'Not set') === filter.value) &&
+      (!needle ||
+        [e.comments, e.category, e.account, e.spentBy, e.spentFor, e.amount.toFixed(2)].some((text) =>
+          text.toLowerCase().includes(needle),
+        )),
+  );
+  const days = new Map<string, Entry[]>();
+  for (const e of [...shown].reverse()) days.set(e.date, [...(days.get(e.date) ?? []), e]);
+  const ordered = [...days].sort(([a], [b]) => b.localeCompare(a));
+
+  return (
+    <>
+      {month.incomes && (
+        <Switcher
+          label="Entries to show"
+          value={kind}
+          options={[{ value: 'expense', label: 'Expenses' }, { value: 'income', label: 'Incomes' }]}
+          onChange={onKind}
+        />
+      )}
+      <Input
+        type="search"
+        size="lg"
+        bg="bg"
+        borderRadius="xl"
+        aria-label="Search entries"
+        placeholder="Search entries"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <HStack justify="space-between" minH="10">
+        <Text>{shown.length} {shown.length === 1 ? 'entry' : 'entries'}, {money(sum(shown))}</Text>
+        {filter && (
+          <Button variant="subtle" borderRadius="full" aria-label={`Clear filter: ${filter.value}`} onClick={onClearFilter}>
+            {filter.value} <X />
+          </Button>
+        )}
+      </HStack>
+      {ordered.map(([date, entries]) => (
+        <section key={date}>
+          <Flex justify="space-between" color="fg.muted" fontSize="sm" mb="2">
+            <Heading as="h2" size="sm" fontWeight="500">{date ? longDate(date) : 'No date'}</Heading>
+            <Text>{money(sum(entries))}</Text>
+          </Flex>
+          <Card.Root borderRadius="2xl" borderWidth="0">
+            <Card.Body px="5" py="1"><EntryList entries={entries} onOpen={onOpen} /></Card.Body>
+          </Card.Root>
+        </section>
+      ))}
+      {!shown.length && <Empty>{all.length ? 'No entries match. Try another search or clear the filter.' : 'No entries yet.'}</Empty>}
+    </>
+  );
+}
+
+export function Charts({ month, onFilter }: { month: Month; onFilter: (kind: Kind, filter: Filter) => void }) {
+  const { entries } = month.expenses;
+  const pick = (field: Filter['field'], kind: Kind = 'expense') => (value: string) => onFilter(kind, { field, value });
+  const income = month.incomes?.entries ?? [];
+  const spent = sum(entries);
+  const earned = sum(income);
+  return (
+    <>
+      <Text color="fg.muted">Tap a bar to see its entries.</Text>
+      <Panel title="Expenses by category">
+        <RankedBars label="Expenses by category" slices={totalBy(entries, 'category')} onPick={pick('category')} />
+      </Panel>
+      {month.expenses.columns.spentFor !== undefined && (
+        <Panel title="Who it was for">
+          <RankedBars label="Expenses by person" slices={totalBy(entries, 'spentFor')} onPick={pick('spentFor')} />
+        </Panel>
+      )}
+      {month.expenses.columns.account !== undefined && (
+        <Panel title="Expenses by account">
+          <RankedBars label="Expenses by account" slices={totalBy(entries, 'account')} onPick={pick('account')} />
+        </Panel>
+      )}
+      {income.length > 0 && (
+        <Panel title="Income by source">
+          <RankedBars label="Income by source" tone="income" slices={totalBy(income, 'category')} onPick={pick('category', 'income')} />
+          <Text color="fg.muted" mt="4">
+            {earned >= spent
+              ? `${moneyWhole(earned - spent)} more came in than went out.`
+              : `${moneyWhole(spent - earned)} more went out than came in.`}
+          </Text>
+        </Panel>
+      )}
+    </>
+  );
+}
