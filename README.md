@@ -4,33 +4,73 @@ A phone-first expense tracker that uses a monthly Google Sheet as its backend. B
 
 There is no server. The app talks to Google Sheets directly from the browser, and the sheet stays the only copy of the data.
 
-## Run it
+## Set it up
 
-```sh
-npm install
-npm run dev
+You do this once. The app will be at **https://inferno080.github.io/litchi-wannabe/**.
+
+### 1. Create a Google sign-in
+
+In the [Google Cloud console](https://console.cloud.google.com/):
+
+1. Create a project.
+2. Enable the [Google Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com) and the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
+3. Set up the OAuth consent screen under [Google Auth platform](https://console.cloud.google.com/auth/overview), with an *External* audience.
+   - Under **Data access**, add the scopes `https://www.googleapis.com/auth/drive.metadata.readonly` and `https://www.googleapis.com/auth/spreadsheets`.
+   - Leave the app in testing. Under **Audience**, add everyone who will use it as a test user, including the Google account that owns the tracker folder if you sign in with that one.
+4. Under **Clients**, create a client of type *Web application*. Under **Authorized JavaScript origins**, add `https://inferno080.github.io`, with no path after it. Copy the client ID. You don't need the client secret, so don't put it anywhere in this repository.
+
+### 2. Add the GitHub secrets
+
+In this repository, open [Settings > Secrets and variables > Actions](https://github.com/inferno080/litchi-wannabe/settings/secrets/actions) and add two repository secrets:
+
+| Name | Value |
+|---|---|
+| `GOOGLE_CLIENT_ID` | The client ID, ending in `.apps.googleusercontent.com` |
+| `TRACKER_FOLDER` | The link to your tracker folder in Google Drive |
+
+### 3. Turn on GitHub Pages
+
+1. Open [Settings > Pages](https://github.com/inferno080/litchi-wannabe/settings/pages) and set **Source** to **GitHub Actions**.
+2. Open [Actions > Test and deploy](https://github.com/inferno080/litchi-wannabe/actions/workflows/pages.yml) and choose **Run workflow** on `main`.
+
+After that, every push to `main` deploys by itself. If you change a secret, run the workflow again.
+
+When you sign in, Google warns that the app is unverified, because it is still in testing. Sign-in lasts about an hour, then asks again.
+
+### What is still public
+
+The secrets keep these two values out of the code and the build logs, but not out of the finished site. Anyone who opens the site can find them in its JavaScript, as with any site that has no server. That is safe here:
+
+- The client ID only works from the addresses in **Authorized JavaScript origins**, and only for your test users.
+- The folder link opens nothing unless the folder is shared with that person. Keep its sharing set to **Restricted**, not "Anyone with the link".
+
+No spreadsheet data is stored in this repository or on the site.
+
+### The tracker folder
+
+The app lists every Google Sheet in the tracker folder and in the folders directly inside it, one per year:
+
+```
+Tracker
+└── 2026
+    ├── November
+    └── December
 ```
 
-Choose **Try it with sample data** to use the app without a Google account. `npm test` runs the tests and `npm run build` writes a static site to `dist/`.
+A new sheet shows up the next time you sign in or tap **Check for new sheets**.
 
-## Connect it to Google
+### What the app is allowed to do
 
-You do this once, in the [Google Cloud console](https://console.cloud.google.com/).
-
-1. Create a project. Note its **project number**.
-2. Enable the **Google Sheets API** and the **Google Picker API**.
-3. Set up the OAuth consent screen (**Google Auth platform**) and add the scope `https://www.googleapis.com/auth/drive.file`. While the app is in testing, add everyone who will use it as a test user.
-4. Create an **OAuth client ID** of type *Web application*. Under **Authorized JavaScript origins**, add `http://localhost:5173` and the address you host the app on.
-5. Create an **API key**. Restrict it to the Picker API, and to these websites: your app's addresses and `https://docs.google.com/*`.
-6. Copy `.env.example` to `.env.local`, fill in the three values, and restart `npm run dev`.
-
-These values are visible in the built app. They are not secrets, and the restrictions in steps 4 and 5 are what stop other sites from using them.
-
-The app can only open the sheets you pick in Google's file picker, not the rest of your Drive. Sign-in lasts about an hour, then asks again.
+| | Google's permission | The app |
+|---|---|---|
+| See file names | Any file in your Drive | Only looks in the tracker folder |
+| Read and edit | Any of your Google Sheets | Only opens sheets found in the tracker folder |
+| Create sheets | Allowed, because Google has no "edit but not create" permission | Has no code that does this |
+| Delete files | Not allowed | Not possible |
 
 ## What a monthly sheet needs
 
-Create the month's sheet as usual, then choose it from the month menu.
+Create the month's sheet in its year folder as usual, then choose it from the month menu.
 
 - A tab named **Expenses** with headings in the first row. `Date`, `Category` and `Amount` are required. `Spent By`, `Spent For`, `Account`, `CashBack Earned`, `Auto-Split` and `Comments` are used when present.
 - Optionally, a tab named **Incomes** with the same kind of headings.
@@ -43,3 +83,13 @@ Columns can be in any order. Categories, people and accounts come from each shee
 - It reloads the sheet before every save. New entries go in the first free row, and an edit is refused if the row changed since it was opened.
 - It writes cell values only, so dropdowns and formatting stay as they are. The one exception is a new date in a cell with no date format, which gets the format used by the rows above.
 - It never deletes or moves rows.
+
+## Work on it locally
+
+```sh
+npm install
+npm run dev
+npm test
+```
+
+Choose **Try it with sample data**, which needs no Google account or settings.

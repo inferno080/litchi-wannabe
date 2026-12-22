@@ -2,16 +2,15 @@ import { Box, Button, chakra, Container, Drawer, Flex, Grid, Heading, HStack, Ic
 import { ChartNoAxesColumn, ChevronDown, House, List, Plus, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createDemoBackend } from '../backend/demo';
-import {
-  googleBackend, googleReady, isSignedIn, type PickedFile, pickSheets, prepareGoogle, SignInNeeded, signIn, signOut,
-} from '../backend/google';
+import { googleBackend, googleReady, isSignedIn, listSheets, prepareGoogle, SignInNeeded, signIn, signOut } from '../backend/google';
 import { parseMonth } from '../model/parse';
 import { saveEntry } from '../model/save';
+import { groupByYear, type SheetFile } from '../model/tracker';
 import type { Draft, Entry, Kind, Month } from '../model/types';
 import { ThemeToggle, useColorMode } from './color-mode';
 import { EntryForm } from './EntryForm';
 import { Problem, Sheet } from './parts';
-import { rememberSheets, savedSheets } from './storage';
+import { lastSheet, rememberSheet } from './storage';
 import { toaster } from './toaster';
 import { Charts, Entries, type Filter, Home } from './Views';
 
@@ -26,7 +25,7 @@ const message = (reason: unknown) => (reason instanceof Error ? reason.message :
 export function App() {
   const [demo, setDemo] = useState(false);
   const [signedIn, setSignedIn] = useState(isSignedIn);
-  const [sheets, setSheets] = useState(savedSheets);
+  const [sheets, setSheets] = useState<SheetFile[] | null>(null);
   const [month, setMonth] = useState<Month | null>(null);
   const [tab, setTab] = useState<Tab>('home');
   const [kind, setKind] = useState<Kind>('expense');
@@ -59,30 +58,26 @@ export function App() {
     }
   }, []);
 
-  const open = (file: PickedFile) =>
-    run(async () => {
-      const next = parseMonth(await googleBackend.load(file.id));
-      setSheets(rememberSheets([{ id: file.id, name: next.workbook.title }]));
-      setMonth(next);
-      setFilter(null);
-      setChoosing(false);
-    });
+  async function openSheet(id: string) {
+    const next = parseMonth(await googleBackend.load(id));
+    rememberSheet(id);
+    setMonth(next);
+    setFilter(null);
+    setChoosing(false);
+  }
+  const open = (file: SheetFile) => run(() => openSheet(file.id));
 
-  const pick = () =>
-    run(async () => {
-      const files = await pickSheets();
-      if (!files.length) return;
-      setSheets(rememberSheets(files));
-      if (files.length === 1) await open(files[0]);
-    });
+  /** Looks in the tracker folder again, so a sheet added since then shows up. */
+  const findSheets = () => run(async () => setSheets(await listSheets()));
 
   const connect = () =>
     run(async () => {
       await signIn();
       setSignedIn(true);
-      const current = month?.workbook.id ?? sheets[0]?.id;
-      const file = sheets.find((s) => s.id === current);
-      if (file) await open(file);
+      const found = await listSheets();
+      setSheets(found);
+      const id = month?.workbook.id ?? lastSheet();
+      if (found.some((file) => file.id === id)) await openSheet(id!);
     });
 
   const refresh = () =>
@@ -112,6 +107,7 @@ export function App() {
     if (!demo) signOut();
     setDemo(false);
     setSignedIn(false);
+    setSheets(null);
     setMonth(null);
     setChoosing(false);
     setTab('home');
@@ -141,8 +137,9 @@ export function App() {
             <Button size="xl" borderRadius="xl" loading={busy} onClick={connect}>Continue with Google</Button>
           ) : (
             <>
-              <Button size="xl" borderRadius="xl" loading={busy} loadingText="Opening…" onClick={pick}>Choose a monthly sheet</Button>
-              <SheetList sheets={sheets} disabled={busy} onOpen={open} />
+              <Heading as="h2" size="lg">Choose a month</Heading>
+              <SheetList sheets={sheets} busy={busy} onOpen={open} />
+              <Button size="xl" borderRadius="xl" variant="outline" loading={busy} onClick={findSheets}>Check for new sheets</Button>
             </>
           )}
           <Button size="xl" borderRadius="xl" variant={googleReady ? 'outline' : 'solid'} onClick={startDemo}>Try it with sample data</Button>
@@ -152,12 +149,14 @@ export function App() {
   }
 
   const expired = !demo && !signedIn;
+  const year = demo ? '' : sheets?.find((file) => file.id === month.workbook.id)?.year;
+  const title = [month.workbook.title, year].filter(Boolean).join(', ');
   return (
     <Container maxW="35rem" px="5" pb="calc(7rem + env(safe-area-inset-bottom))">
       <Flex as="header" position="sticky" top="0" zIndex="docked" bg="bg.subtle" mx="-5" px="5" pt="calc(0.5rem + env(safe-area-inset-top))" pb="2" align="center" justify="space-between" gap="2">
-        <Button variant="ghost" size="lg" ms="-2" px="2" minW="0" flexShrink="1" fontSize="lg" fontWeight="700" aria-label={`${month.workbook.title}, change month`} onClick={() => setChoosing(true)}>
+        <Button variant="ghost" size="lg" ms="-2" px="2" minW="0" flexShrink="1" fontSize="lg" fontWeight="700" aria-label={`${title}, change month`} onClick={() => setChoosing(true)}>
           <Image src="./art/Litchi_Transparent_Small.png" alt="" h="9" />
-          <Text truncate>{month.workbook.title}</Text>
+          <Text truncate>{title}</Text>
           <ChevronDown />
         </Button>
         <HStack gap="0" me="-3">
@@ -247,8 +246,8 @@ export function App() {
           <Drawer.Body px="5" pb="calc(1.25rem + env(safe-area-inset-bottom))">
             <Stack gap="3">
               {error && <Problem>{error}</Problem>}
-              {!demo && <SheetList sheets={sheets} current={month.workbook.id} disabled={busy} onOpen={open} />}
-              {!demo && <Button size="xl" borderRadius="xl" loading={busy} onClick={pick}>Find a sheet in Google Drive</Button>}
+              {!demo && <SheetList sheets={sheets} current={month.workbook.id} busy={busy} onOpen={open} />}
+              {!demo && <Button size="xl" borderRadius="xl" loading={busy} onClick={findSheets}>Check for new sheets</Button>}
               <Button size="xl" borderRadius="xl" variant="outline" onClick={leave}>{demo ? 'Leave sample data' : 'Sign out'}</Button>
             </Stack>
           </Drawer.Body>
@@ -271,19 +270,23 @@ function Logo() {
   );
 }
 
-function SheetList({ sheets, current, disabled, onOpen }: {
-  sheets: PickedFile[]; current?: string; disabled: boolean; onOpen: (file: PickedFile) => void;
+function SheetList({ sheets, current, busy, onOpen }: {
+  sheets: SheetFile[] | null; current?: string; busy: boolean; onOpen: (file: SheetFile) => void;
 }) {
-  if (!sheets.length) return null;
-  return (
-    <Stack as="ul" gap="2" listStyleType="none">
-      {sheets.map((file) => (
-        <chakra.li key={file.id}>
-          <Button w="full" size="xl" borderRadius="xl" justifyContent="flex-start" variant={file.id === current ? 'subtle' : 'ghost'} disabled={disabled} aria-current={file.id === current || undefined} onClick={() => onOpen(file)}>
-            <Text truncate>{file.name}</Text>
-          </Button>
-        </chakra.li>
-      ))}
+  if (!sheets) return null;
+  if (!sheets.length) return <Text color="fg.muted">There are no Google Sheets in your tracker folder yet.</Text>;
+  return groupByYear(sheets).map((group) => (
+    <Stack key={group.year} as="section" gap="1">
+      <Heading as="h3" size="sm" color="fg.muted" fontWeight="500">{group.year || 'Not in a year folder'}</Heading>
+      <Stack as="ul" gap="1" listStyleType="none">
+        {group.sheets.map((file) => (
+          <chakra.li key={file.id}>
+            <Button w="full" size="xl" borderRadius="xl" justifyContent="flex-start" variant={file.id === current ? 'solid' : 'subtle'} disabled={busy} aria-current={file.id === current || undefined} onClick={() => onOpen(file)}>
+              <Text truncate>{file.name}</Text>
+            </Button>
+          </chakra.li>
+        ))}
+      </Stack>
     </Stack>
-  );
+  ));
 }

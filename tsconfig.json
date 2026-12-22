@@ -10,7 +10,7 @@
     "noUnusedParameters": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["vite/client", "google.accounts", "google.picker", "gapi"]
+    "types": ["vite/client", "google.accounts"]
   },
   "include": ["src", "test", "vite.config.ts"]
 }

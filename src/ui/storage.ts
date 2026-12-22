@@ -1,24 +1,18 @@
-import type { PickedFile } from '../backend/google';
+const KEY = 'litchi.lastSheet';
 
-const KEY = 'litchi.sheets';
-
-/** The sheets picked on this device, most recently opened first. Names and ids only. */
-export function savedSheets(): PickedFile[] {
+/** The id of the sheet last opened on this device. */
+export function lastSheet(): string | null {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(value) ? value.filter((f) => typeof f?.id === 'string' && typeof f?.name === 'string') : [];
+    return localStorage.getItem(KEY);
   } catch {
-    return [];
+    return null;
   }
 }
 
-export function rememberSheets(files: PickedFile[]): PickedFile[] {
-  const ids = new Set(files.map((f) => f.id));
-  const next = [...files, ...savedSheets().filter((f) => !ids.has(f.id))].slice(0, 24);
+export function rememberSheet(id: string) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, id);
   } catch {
-    // Private browsing: the list just lasts for this visit.
+    // Private browsing: the app just asks which month to open next time.
   }
-  return next;
 }

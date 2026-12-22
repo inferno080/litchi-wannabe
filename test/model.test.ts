@@ -4,6 +4,7 @@ import { toBatchUpdate } from '../src/backend/google';
 import { parseMonth } from '../src/model/parse';
 import { planAdd, planEdit, saveEntry, suggestCashback } from '../src/model/save';
 import { headline, runningTotal, sum } from '../src/model/stats';
+import { folderId, groupByYear } from '../src/model/tracker';
 import type { Backend, Month } from '../src/model/types';
 import { evaluateArithmetic, isoToSerial, serialToIso } from '../src/model/values';
 
@@ -28,6 +29,27 @@ describe('values', () => {
     for (const bad of ['', '5+', '1.2.3', 'A1+2', 'SUM(1)', '1/0', '(1', '2 3', '1e5']) {
       expect(evaluateArithmetic(bad), bad).toBeNull();
     }
+  });
+});
+
+describe('tracker folder', () => {
+  it('sorts years and months newest first', () => {
+    const file = (name: string, year: string) => ({ id: name + year, name, year });
+    const groups = groupByYear([
+      file('August', '2026'), file('December_copy', '2026'), file('Notes', '2026'),
+      file('December', '2026'), file('January', '2027'), file('Loose', ''),
+    ]);
+    expect(groups.map((g) => [g.year, ...g.sheets.map((s) => s.name)])).toEqual([
+      ['2027', 'January'],
+      ['2026', 'December', 'December_copy', 'August', 'Notes'],
+      ['', 'Loose'],
+    ]);
+  });
+  it('reads a folder link or id', () => {
+    expect(folderId('https://drive.google.com/drive/u/0/folders/abc_DEF-12345?usp=sharing')).toBe('abc_DEF-12345');
+    expect(folderId(' abc_DEF-12345 ')).toBe('abc_DEF-12345');
+    expect(folderId("x' in parents or 'y")).toBeNull();
+    expect(folderId(undefined)).toBeNull();
   });
 });
 
