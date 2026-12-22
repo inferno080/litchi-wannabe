@@ -57,7 +57,8 @@ export const FIELDS = [
   'comments',
 ] as const;
 export type Field = (typeof FIELDS)[number];
-export type Kind = 'expense' | 'income';
+/** An ad hoc is an amount and a comment that the sheet adds to its Carry Over. */
+export type Kind = 'expense' | 'income' | 'adhoc';
 
 export interface Entry {
   kind: Kind;
@@ -83,6 +84,8 @@ export interface Entry {
 export interface Table {
   kind: Kind;
   tab: Tab;
+  /** Zero-based row of the headings. Entries sit below it. */
+  headerRow: number;
   columns: Partial<Record<Field, number>>;
   entries: Entry[];
   options: Partial<Record<Field, string[]>>;
@@ -98,6 +101,8 @@ export interface Month {
   workbook: Workbook;
   expenses: Table;
   incomes: Table | null;
+  /** The Ad Hocs list beside the expenses table, on sheets that have one. */
+  adhocs: Table | null;
   /** The label and value pairs the sheet calculates beside the expenses table. */
   summary: SummaryItem[];
 }

@@ -51,6 +51,20 @@ export function headline(month: Month) {
     balance: take(/\bowes\b/i),
     cashback: take(/^cash ?back earned/i),
     rate: take(/^weighted cash ?back/i),
+    carryOver: take(/^carry[- ]?over/i),
     rest,
   };
+}
+
+/**
+ * What an ad hoc above zero, and one below zero, mean for who owes whom.
+ * The names come from the sheet's own balance label, which it swaps by sign.
+ */
+export function adhocMeanings(month: Month): { up: string; down: string } {
+  const { balance } = headline(month);
+  const names = /^(.+?) owes (.+?)\s*(?:\(.*\))?$/i.exec(balance?.label ?? '');
+  if (!names || typeof balance?.value !== 'number') return { up: 'Raises carry over', down: 'Lowers carry over' };
+  const shown = `${names[1]} owes ${names[2]}`;
+  const other = `${names[2]} owes ${names[1]}`;
+  return balance.value > 0 ? { up: shown, down: other } : { up: other, down: shown };
 }

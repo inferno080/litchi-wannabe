@@ -1,10 +1,11 @@
 import { Button, Card, chakra, Drawer, Flex, Heading, HStack, Input, SimpleGrid, Stack, Stat, Text } from '@chakra-ui/react';
 import { X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { headline, runningTotal, sum, totalBy } from '../model/stats';
+import { tableOf } from '../model/parse';
+import { adhocMeanings, headline, runningTotal, sum, totalBy } from '../model/stats';
 import type { Entry, Kind, Month } from '../model/types';
 import { RankedBars, RunningTotal } from './Charts';
-import { longDate, money, moneyWhole, percent } from './format';
+import { KIND_LABELS, longDate, money, moneyWhole, percent } from './format';
 import { Sheet, Switcher } from './parts';
 
 export interface Filter {
@@ -30,14 +31,15 @@ function Panel({ title, action, children }: { title: string; action?: ReactNode;
 
 const Empty = ({ children }: { children: ReactNode }) => <Text color="fg.muted" py="3">{children}</Text>;
 
-export function Home({ month, canEdit, onOpen, onSeeAll }: { month: Month; canEdit: boolean; onOpen: (e: Entry) => void; onSeeAll: () => void }) {
-  const { spend, balance, cashback, rate, rest } = headline(month);
+export function Home({ month, canEdit, onOpen, onSeeAll }: { month: Month; canEdit: boolean; onOpen: (e: Entry) => void; onSeeAll: (kind: Kind) => void }) {
+  const { spend, balance, cashback, rate, carryOver, rest } = headline(month);
   const spent = number(spend?.value) ?? sum(month.expenses.entries);
   const income = month.incomes ? sum(month.incomes.entries) : null;
   const owed = number(balance?.value);
   const recent = month.expenses.entries.slice(-5).reverse();
   const cashbackValue = number(cashback?.value);
   const rateValue = number(rate?.value);
+  const others = carryOver && !month.adhocs ? [carryOver, ...rest] : rest;
 
   return (
     <>
@@ -67,23 +69,36 @@ export function Home({ month, canEdit, onOpen, onSeeAll }: { month: Month; canEd
         <RunningTotal points={runningTotal(month.expenses.entries)} />
       </Panel>
 
-      <Panel title="Latest expenses" action={<Button variant="ghost" me="-3" color="litchi.fg" onClick={onSeeAll}>See all</Button>}>
+      <Panel title="Latest expenses" action={<Button variant="ghost" me="-3" color="litchi.fg" onClick={() => onSeeAll('expense')}>See all</Button>}>
         {recent.length ? <EntryList entries={recent} onOpen={onOpen} /> : <Empty>{canEdit ? 'No expenses yet. Tap Add to enter the first one.' : 'No expenses yet.'}</Empty>}
       </Panel>
 
-      {rest.length > 0 && (
+      {month.adhocs && (
+        <Panel title="Carry over" action={<Button variant="ghost" me="-3" color="litchi.fg" onClick={() => onSeeAll('adhoc')}>See ad hocs</Button>}>
+          <Stack gap="3">
+            {carryOver && <Line label="Total" value={typeof carryOver.value === 'number' ? money(carryOver.value) : carryOver.formatted} />}
+            <Line label="Ad hocs this month" value={money(sum(month.adhocs.entries))} />
+          </Stack>
+        </Panel>
+      )}
+
+      {others.length > 0 && (
         <Panel title="Also in your sheet">
           <Stack gap="3">
-            {rest.map((item) => (
-              <Flex key={item.label} justify="space-between" gap="4">
-                <Text color="fg.muted">{item.label}</Text>
-                <Text fontWeight="600">{item.formatted}</Text>
-              </Flex>
-            ))}
+            {others.map((item) => <Line key={item.label} label={item.label} value={item.formatted} />)}
           </Stack>
         </Panel>
       )}
     </>
+  );
+}
+
+function Line({ label, value }: { label: string; value: string }) {
+  return (
+    <Flex justify="space-between" gap="4">
+      <Text color="fg.muted">{label}</Text>
+      <Text fontWeight="600">{value}</Text>
+    </Flex>
   );
 }
 
@@ -96,15 +111,15 @@ function Figure({ label, value }: { label: string; value: string }) {
   );
 }
 
-function EntryList({ entries, onOpen }: { entries: Entry[]; onOpen: (e: Entry) => void }) {
+function EntryList({ entries, onOpen, note }: { entries: Entry[]; onOpen: (e: Entry) => void; note?: (e: Entry) => string }) {
   return (
     <Stack as="ul" gap="0" listStyleType="none" separator={<chakra.li aria-hidden borderTopWidth="1px" />}>
-      {entries.map((entry) => <EntryRow key={entry.row} entry={entry} onOpen={onOpen} />)}
+      {entries.map((entry) => <EntryRow key={entry.row} entry={entry} onOpen={onOpen} note={note?.(entry)} />)}
     </Stack>
   );
 }
 
-function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: (e: Entry) => void }) {
+function EntryRow({ entry, onOpen, note }: { entry: Entry; onOpen: (e: Entry) => void; note?: string }) {
   const people = [entry.spentBy, entry.spentFor && `for ${entry.spentFor}`].filter(Boolean).join(' ');
   const income = entry.kind === 'income';
   return (
@@ -125,19 +140,27 @@ function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: (e: Entry) => void 
       >
         <Stack gap="0" minW="0">
           <Text truncate>{entry.comments || entry.category || 'No description'}</Text>
-          <Text truncate color="fg.muted" fontSize="sm">{[entry.category, people || entry.account].filter(Boolean).join(', ')}</Text>
+          <Text truncate color="fg.muted" fontSize="sm">{note ?? [entry.category, people || entry.account].filter(Boolean).join(', ')}</Text>
         </Stack>
         <Text fontWeight="600" fontVariantNumeric="tabular-nums" color={income ? 'income' : 'fg'}>
-          {income ? '+' : ''}{money(entry.amount)}
+          {income ? '+' : ''}{money(entry.kind === 'adhoc' ? Math.abs(entry.amount) : entry.amount)}
         </Text>
       </chakra.button>
     </chakra.li>
   );
 }
 
+/** Which way an ad hoc moves the balance, in the sheet's own words. */
+const adhocNote = (month: Month) => {
+  const { up, down } = adhocMeanings(month);
+  return (entry: Entry) => (entry.amount < 0 ? down : up);
+};
+
 /** What a viewer sees in place of the edit form. */
-export function EntryDetails({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+export function EntryDetails({ entry, month, onClose }: { entry: Entry; month: Month; onClose: () => void }) {
+  const adhoc = entry.kind === 'adhoc';
   const rows: [string, string][] = [
+    ['Effect', adhoc ? adhocNote(month)(entry) : ''],
     ['Date', entry.date && longDate(entry.date)],
     ['Category', entry.category],
     ['Spent by', entry.spentBy],
@@ -149,7 +172,7 @@ export function EntryDetails({ entry, onClose }: { entry: Entry; onClose: () => 
   return (
     <Sheet title={entry.comments || entry.category || 'Entry'} onClose={onClose}>
       <Drawer.Body px="5" pb="calc(1.5rem + env(safe-area-inset-bottom))">
-        <Text fontSize="4xl" fontWeight="700" mb="4">{money(entry.amount)}</Text>
+        <Text fontSize="4xl" fontWeight="700" mb="4">{money(adhoc ? Math.abs(entry.amount) : entry.amount)}</Text>
         <Stack gap="3">
           {rows.filter(([, value]) => value).map(([label, value]) => (
             <Flex key={label} justify="space-between" gap="4">
@@ -174,7 +197,9 @@ interface EntriesProps {
 
 export function Entries({ month, kind, filter, onKind, onClearFilter, onOpen }: EntriesProps) {
   const [query, setQuery] = useState('');
-  const all = (kind === 'income' ? month.incomes : month.expenses)?.entries ?? [];
+  const all = tableOf(month, kind)?.entries ?? [];
+  const kinds = (['expense', 'income', 'adhoc'] as const).filter((k) => tableOf(month, k));
+  const adhoc = kind === 'adhoc';
   const needle = query.trim().toLowerCase();
   const shown = all.filter(
     (e) =>
@@ -184,17 +209,18 @@ export function Entries({ month, kind, filter, onKind, onClearFilter, onOpen }: 
           text.toLowerCase().includes(needle),
         )),
   );
+  const total = sum(shown);
   const days = new Map<string, Entry[]>();
   for (const e of [...shown].reverse()) days.set(e.date, [...(days.get(e.date) ?? []), e]);
   const ordered = [...days].sort(([a], [b]) => b.localeCompare(a));
 
   return (
     <>
-      {month.incomes && (
+      {kinds.length > 1 && (
         <Switcher
           label="Entries to show"
           value={kind}
-          options={[{ value: 'expense', label: 'Expenses' }, { value: 'income', label: 'Incomes' }]}
+          options={kinds.map((value) => ({ value, label: KIND_LABELS[value].many }))}
           onChange={onKind}
         />
       )}
@@ -209,7 +235,7 @@ export function Entries({ month, kind, filter, onKind, onClearFilter, onOpen }: 
         onChange={(e) => setQuery(e.target.value)}
       />
       <HStack justify="space-between" minH="10">
-        <Text>{shown.length} {shown.length === 1 ? 'entry' : 'entries'}, {money(sum(shown))}</Text>
+        <Text>{shown.length} {shown.length === 1 ? 'entry' : 'entries'}, {adhoc ? `${money(Math.abs(total))} ${total < 0 ? 'off' : 'added to'} the carry over` : money(total)}</Text>
         {filter && (
           <Button variant="subtle" borderRadius="full" aria-label={`Clear filter: ${filter.value}`} onClick={onClearFilter}>
             {filter.value} <X />
@@ -218,12 +244,14 @@ export function Entries({ month, kind, filter, onKind, onClearFilter, onOpen }: 
       </HStack>
       {ordered.map(([date, entries]) => (
         <section key={date}>
-          <Flex justify="space-between" color="fg.muted" fontSize="sm" mb="2">
-            <Heading as="h2" size="sm" fontWeight="500">{date ? longDate(date) : 'No date'}</Heading>
-            <Text>{money(sum(entries))}</Text>
-          </Flex>
+          {!adhoc && (
+            <Flex justify="space-between" color="fg.muted" fontSize="sm" mb="2">
+              <Heading as="h2" size="sm" fontWeight="500">{date ? longDate(date) : 'No date'}</Heading>
+              <Text>{money(sum(entries))}</Text>
+            </Flex>
+          )}
           <Card.Root borderRadius="2xl" borderWidth="0">
-            <Card.Body px="5" py="1"><EntryList entries={entries} onOpen={onOpen} /></Card.Body>
+            <Card.Body px="5" py="1"><EntryList entries={entries} onOpen={onOpen} note={adhoc ? adhocNote(month) : undefined} /></Card.Body>
           </Card.Root>
         </section>
       ))}

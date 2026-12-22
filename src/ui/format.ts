@@ -7,6 +7,12 @@ export const moneyWhole = (value: number) => usdWhole.format(value);
 export const moneyShort = (value: number) => usdShort.format(value);
 export const percent = (fraction: number) => `${Number((fraction * 100).toFixed(2))}%`;
 
+export const KIND_LABELS = {
+  expense: { one: 'Expense', many: 'Expenses' },
+  income: { one: 'Income', many: 'Incomes' },
+  adhoc: { one: 'Ad hoc', many: 'Ad hocs' },
+} as const;
+
 const at = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const format = (options: Intl.DateTimeFormatOptions) => {
   const formatter = new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' });

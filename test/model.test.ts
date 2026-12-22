@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { cleanClientId, toBatchUpdate } from '../src/backend/google';
 import { parseMonth } from '../src/model/parse';
 import { planAdd, planEdit, saveEntry, suggestCashback } from '../src/model/save';
-import { headline, runningTotal, sum } from '../src/model/stats';
+import { adhocMeanings, headline, runningTotal, sum } from '../src/model/stats';
 import { folderId, groupByYear, roleCanEdit } from '../src/model/tracker';
 import type { Backend, Month } from '../src/model/types';
 import { evaluateArithmetic, isoToSerial, serialToIso } from '../src/model/values';
@@ -148,5 +148,52 @@ describe('saving', () => {
     expect(suggestCashback(month.expenses, 'Travel Card', 'Travel')).toBe(0.05);
     expect(suggestCashback(month.expenses, 'Travel Card', 'Rent')).toBe(0.03);
     expect(suggestCashback(month.expenses, 'Unknown', 'Rent')).toBeNull();
+  });
+});
+
+describe('ad hocs', () => {
+  beforeEach(async () => {
+    backend = createFakeBackend({ adhocs: true });
+    month = parseMonth(await backend.load('fake'));
+  });
+
+  it('are absent from sheets without the list', async () => {
+    const older = parseMonth(await createFakeBackend().load('fake'));
+    expect(older.adhocs).toBeNull();
+    expect(() => planAdd(older, 'adhoc', { amount: '5' })).toThrow(/no Ad Hocs list/);
+  });
+  it('are read from beside the expenses, and stay out of spending and the sheet figures', () => {
+    expect(month.adhocs!.entries.map((e) => [e.row, e.amount, e.comments])).toEqual([
+      [11, 40, 'Concert tickets'],
+      [12, -15, 'Cash back from Sam'],
+    ]);
+    const { carryOver, spend, rest } = headline(month);
+    expect(carryOver?.value).toBe(125);
+    expect(spend?.value).toBeCloseTo(sum(month.expenses.entries));
+    expect(rest).toEqual([]);
+  });
+  it('are added under the last one, and move the carry over and nothing else', async () => {
+    const next = await saveEntry(backend, 'fake', { kind: 'adhoc', draft: { amount: '-(5+4)', comments: 'Taxi' } });
+    expect(next.adhocs!.entries.at(-1)).toMatchObject({ row: 13, amount: -9, comments: 'Taxi', locked: ['amount'] });
+    expect(headline(next).carryOver?.value).toBe(116);
+    expect(next.expenses.entries).toEqual(month.expenses.entries);
+  });
+  it('start right under the headings when the list is empty', async () => {
+    const workbook = await backend.load('fake');
+    for (const row of workbook.tabs[0].cells.slice(11)) row.length = Math.min(row.length, 12);
+    const writes = planAdd(parseMonth(workbook), 'adhoc', { amount: '5', comments: 'x' });
+    expect(writes.map((w) => [w.sheetId, w.row, w.col])).toEqual([[0, 11, 12], [0, 11, 13]]);
+  });
+  it('can be edited without touching the expense in the same row', () => {
+    const [write, ...others] = planEdit(month, month.adhocs!.entries[0], { amount: '45' });
+    expect([write.row, write.col, write.value]).toEqual([11, 12, { numberValue: 45 }]);
+    expect(others).toEqual([]);
+  });
+  it('are described with the names the sheet uses, whichever way the balance leans', () => {
+    const expected = { up: 'Sam owes Alex', down: 'Alex owes Sam' };
+    expect(adhocMeanings(month)).toEqual(expected);
+    const balance = month.summary.find((item) => /owes/.test(item.label))!;
+    Object.assign(balance, { label: 'Alex owes Sam ($)', value: -20 });
+    expect(adhocMeanings(month)).toEqual(expected);
   });
 });

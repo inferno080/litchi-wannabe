@@ -1,10 +1,12 @@
 import { Box, Button, chakra, Drawer, Field as FormField, HStack, IconButton, Input, NativeSelect, RadioCard, Stack, Text } from '@chakra-ui/react';
 import { Plus } from 'lucide-react';
 import { type FormEvent, useRef, useState } from 'react';
+import { tableOf } from '../model/parse';
 import { suggestCashback } from '../model/save';
+import { adhocMeanings } from '../model/stats';
 import type { Draft, Entry, Field, Kind, Month, Table } from '../model/types';
 import { evaluateArithmetic, isPlainNumber, todayIso } from '../model/values';
-import { money } from './format';
+import { KIND_LABELS, money } from './format';
 import { Problem, Sheet, Switcher } from './parts';
 
 interface Props {
@@ -25,7 +27,8 @@ function initialValues(entry: Entry | null, table: Table): Values {
   if (entry) {
     return {
       ...entry,
-      amount: entry.amountFormula ?? String(entry.amount),
+      // An ad hoc's sign is picked separately, since phone number pads have no minus key.
+      amount: entry.amountFormula ?? String(entry.kind === 'adhoc' ? Math.abs(entry.amount) : entry.amount),
       cashback: asPercent(entry.cashback),
     };
   }
@@ -46,7 +49,11 @@ function initialValues(entry: Entry | null, table: Table): Values {
 
 export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props) {
   const [kind, setKind] = useState<Kind>(original?.kind ?? 'expense');
-  const table = kind === 'income' && month.incomes ? month.incomes : month.expenses;
+  const table = tableOf(month, kind) ?? month.expenses;
+  const adhoc = kind === 'adhoc';
+  const meanings = adhocMeanings(month);
+  const startSign = original && original.amount < 0 ? 'down' : 'up';
+  const [sign, setSign] = useState<'up' | 'down'>(startSign);
   const [start, setStart] = useState(() => initialValues(original, table));
   const [values, setValues] = useState(start);
   const [ownRate, setOwnRate] = useState(false);
@@ -68,7 +75,7 @@ export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props)
   }
 
   function switchKind(next: Kind) {
-    const nextTable = next === 'income' && month.incomes ? month.incomes : month.expenses;
+    const nextTable = tableOf(month, next) ?? month.expenses;
     const fresh = { ...initialValues(null, nextTable), date: values.date, amount: values.amount, comments: values.comments };
     setKind(next);
     setStart(fresh);
@@ -90,6 +97,12 @@ export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props)
       if (locked(field)) continue;
       if (original ? values[field] !== start[field] : values[field].trim() !== '') draft[field] = values[field];
     }
+    if (adhoc && !locked('amount') && (draft.amount !== undefined || sign !== startSign)) {
+      const size = evaluateArithmetic(values.amount);
+      if (size === null || size <= 0) return setError('Enter an amount above zero, such as 12.50 or 6.28+4.28.');
+      const plain = isPlainNumber(values.amount);
+      draft.amount = sign === 'up' ? values.amount : plain ? `-${values.amount.trim()}` : `-(${values.amount.trim()})`;
+    }
     if (original && !Object.keys(draft).length) return onClose();
     if (!original && has('spentFor') && !values.spentFor) {
       // The sheet's "who owes who" formula skips rows where this is blank.
@@ -110,30 +123,13 @@ export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props)
 
   const choices = (field: 'spentBy' | 'spentFor' | 'autoSplit', label: string) =>
     has(field) && (
-      <RadioCard.Root
-        size="sm"
+      <Choices
+        label={label}
         value={values[field]}
+        options={withCurrent(table.options[field], values[field]).map((value) => ({ value, label: value }))}
         disabled={locked(field)}
-        onValueChange={(event) => event.value && set(field, event.value)}
-      >
-        <RadioCard.Label fontSize="sm">{label}</RadioCard.Label>
-        <HStack gap="2" wrap="wrap">
-          {withCurrent(table.options[field], values[field]).map((option) => (
-            <RadioCard.Item
-              key={option}
-              value={option}
-              flex="1 0 auto"
-              borderRadius="xl"
-              _checked={{ bg: 'litchi.solid', color: 'litchi.contrast', borderColor: 'litchi.solid', boxShadow: 'none' }}
-            >
-              <RadioCard.ItemHiddenInput />
-              <RadioCard.ItemControl justifyContent="center" minH="11" alignItems="center" py="0">
-                <RadioCard.ItemText flex="none">{option}</RadioCard.ItemText>
-              </RadioCard.ItemControl>
-            </RadioCard.Item>
-          ))}
-        </HStack>
-      </RadioCard.Root>
+        onChange={(value) => set(field, value)}
+      />
     );
 
   const picker = (field: 'category' | 'account', label: string, required: boolean) =>
@@ -150,17 +146,18 @@ export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props)
       </FormField.Root>
     );
 
-  const noun = kind === 'expense' ? 'expense' : 'income';
+  const noun = KIND_LABELS[kind].one.toLowerCase();
+  const kinds = (['expense', 'income', 'adhoc'] as const).filter((k) => tableOf(month, k));
   return (
     <Sheet title={original ? `Edit ${noun}` : `Add ${noun}`} onClose={onClose}>
       <chakra.form onSubmit={submit} display="contents">
         <Drawer.Body px="5" pb="5">
           <Stack gap="5">
-            {!original && month.incomes && (
+            {!original && kinds.length > 1 && (
               <Switcher
                 label="Type of entry"
                 value={kind}
-                options={[{ value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }]}
+                options={kinds.map((value) => ({ value, label: KIND_LABELS[value].one }))}
                 onChange={switchKind}
               />
             )}
@@ -195,11 +192,22 @@ export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props)
               </Text>
             </FormField.Root>
 
+            {adhoc && (
+              <Choices
+                label="What it means"
+                value={sign}
+                options={[{ value: 'up', label: meanings.up }, { value: 'down', label: meanings.down }]}
+                disabled={locked('amount')}
+                onChange={setSign}
+              />
+            )}
             {picker('category', 'Category', true)}
-            <FormField.Root required disabled={locked('date')}>
-              <FormField.Label>Date</FormField.Label>
-              <Input size="lg" borderRadius="xl" type="date" value={values.date} onChange={(e) => set('date', e.target.value)} />
-            </FormField.Root>
+            {has('date') && (
+              <FormField.Root required disabled={locked('date')}>
+                <FormField.Label>Date</FormField.Label>
+                <Input size="lg" borderRadius="xl" type="date" value={values.date} onChange={(e) => set('date', e.target.value)} />
+              </FormField.Root>
+            )}
             {choices('spentBy', 'Spent by')}
             {choices('spentFor', 'Spent for')}
             {picker('account', 'Account', false)}
@@ -250,6 +258,41 @@ export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props)
         </Box>
       </chakra.form>
     </Sheet>
+  );
+}
+
+function Choices<T extends string>({ label, value, options, disabled, onChange }: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  disabled: boolean;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <RadioCard.Root
+      size="sm"
+      value={value}
+      disabled={disabled}
+      onValueChange={(event) => event.value && onChange(event.value as T)}
+    >
+      <RadioCard.Label fontSize="sm">{label}</RadioCard.Label>
+      <HStack gap="2" wrap="wrap">
+        {options.map((option) => (
+          <RadioCard.Item
+            key={option.value}
+            value={option.value}
+            flex="1 0 auto"
+            borderRadius="xl"
+            _checked={{ bg: 'litchi.solid', color: 'litchi.contrast', borderColor: 'litchi.solid', boxShadow: 'none' }}
+          >
+            <RadioCard.ItemHiddenInput />
+            <RadioCard.ItemControl justifyContent="center" minH="11" alignItems="center" py="0">
+              <RadioCard.ItemText flex="none">{option.label}</RadioCard.ItemText>
+            </RadioCard.ItemControl>
+          </RadioCard.Item>
+        ))}
+      </HStack>
+    </RadioCard.Root>
   );
 }
 
