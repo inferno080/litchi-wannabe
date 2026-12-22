@@ -33,7 +33,7 @@ In this repository, open [Settings > Secrets and variables > Actions](https://gi
 1. Open [Settings > Pages](https://github.com/inferno080/litchi-wannabe/settings/pages) and set **Source** to **GitHub Actions**.
 2. Open [Actions > Test and deploy](https://github.com/inferno080/litchi-wannabe/actions/workflows/pages.yml) and choose **Run workflow** on `main`.
 
-After that, every push to `main` deploys by itself. If you change a secret, run the workflow again.
+After that, every push to `main` deploys by itself. The app loads the new version the next time it is opened. If someone is signed in at the time, it shows an **Update** button instead, so nothing they are typing is lost. If you change a secret, run the workflow again.
 
 When you sign in, Google warns that it hasn't verified the app, because it is still in testing. Choose **Continue**, then tick both permissions. Sign-in lasts about an hour, then asks again.
 
