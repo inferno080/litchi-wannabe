@@ -3,7 +3,7 @@ import { cleanClientId, toBatchUpdate } from '../src/backend/google';
 import { parseMonth } from '../src/model/parse';
 import { planAdd, planEdit, saveEntry, suggestCashback } from '../src/model/save';
 import { headline, runningTotal, sum } from '../src/model/stats';
-import { folderId, groupByYear } from '../src/model/tracker';
+import { folderId, groupByYear, roleCanEdit } from '../src/model/tracker';
 import type { Backend, Month } from '../src/model/types';
 import { evaluateArithmetic, isoToSerial, serialToIso } from '../src/model/values';
 import { createFakeBackend } from './fake-backend';
@@ -42,7 +42,7 @@ describe('client id', () => {
 
 describe('tracker folder', () => {
   it('sorts years and months newest first', () => {
-    const file = (name: string, year: string) => ({ id: name + year, name, year });
+    const file = (name: string, year: string) => ({ id: name + year, name, year, canEdit: true });
     const groups = groupByYear([
       file('August', '2026'), file('December_copy', '2026'), file('Notes', '2026'),
       file('December', '2026'), file('January', '2027'), file('Loose', ''),
@@ -52,6 +52,9 @@ describe('tracker folder', () => {
       ['2026', 'December', 'December_copy', 'August', 'Notes'],
       ['', 'Loose'],
     ]);
+  });
+  it('treats only a definite reader as view-only', () => {
+    expect(['owner', 'writer', 'reader', undefined].map(roleCanEdit)).toEqual([true, true, false, true]);
   });
   it('reads a folder link or id', () => {
     expect(folderId('https://drive.google.com/drive/u/0/folders/abc_DEF-12345?usp=sharing')).toBe('abc_DEF-12345');

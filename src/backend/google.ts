@@ -1,4 +1,4 @@
-import { folderId, type SheetFile } from '../model/tracker';
+import { folderId, roleCanEdit, type SheetFile } from '../model/tracker';
 import type { Backend, Cell, CellValue, CellWrite, Workbook } from '../model/types';
 
 /**
@@ -21,7 +21,12 @@ const SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
 ] as const;
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
-const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
+/**
+ * Version 2, because it reports the person's own sharing role. Version 3 only has
+ * "canEdit", which can come back false for an owner when the app's Drive permission
+ * is read-only, as it is here.
+ */
+const DRIVE_API = 'https://www.googleapis.com/drive/v2/files';
 const FOLDER = 'application/vnd.google-apps.folder';
 const SPREADSHEET = 'application/vnd.google-apps.spreadsheet';
 
@@ -89,14 +94,15 @@ export function signOut() {
   allowed.clear();
 }
 
-/** Ids found in the tracker folder. The app opens and edits nothing else. */
-const allowed = new Set<string>();
+/** Sheets found in the tracker folder. The app opens and edits nothing else. */
+const allowed = new Map<string, SheetFile>();
 
 interface DriveFile {
   id: string;
-  name: string;
+  title: string;
   mimeType: string;
-  parents?: string[];
+  parents?: { id: string }[];
+  userPermission?: { role?: string };
 }
 
 async function children(parents: string[], types: string[]): Promise<DriveFile[]> {
@@ -106,29 +112,37 @@ async function children(parents: string[], types: string[]): Promise<DriveFile[]
   do {
     const query = new URLSearchParams({
       q: `trashed = false and ${either(parents.map((id) => `'${id}' in parents`))} and ${either(types.map((t) => `mimeType = '${t}'`))}`,
-      fields: 'nextPageToken,files(id,name,mimeType,parents)',
-      pageSize: '1000',
+      fields: 'nextPageToken,items(id,title,mimeType,parents(id),userPermission(role))',
+      maxResults: '1000',
     });
     if (pageToken) query.set('pageToken', pageToken);
-    const page = await request<{ files?: DriveFile[]; nextPageToken?: string }>(`${DRIVE_API}?${query}`);
-    files.push(...(page.files ?? []));
+    const page = await request<{ items?: DriveFile[]; nextPageToken?: string }>(`${DRIVE_API}?${query}`);
+    files.push(...(page.items ?? []));
     pageToken = page.nextPageToken ?? '';
   } while (pageToken);
   return files;
 }
 
-/** Lists the sheets in the tracker folder and in each year folder inside it. */
+/**
+ * Lists the sheets in the tracker folder and in each year folder inside it. A viewer
+ * of the tracker folder can't edit any of them, whatever a single sheet allows.
+ */
 export async function listSheets(): Promise<SheetFile[]> {
-  const top = await children([trackerFolder!], [FOLDER, SPREADSHEET]);
-  const years = new Map(top.filter((f) => f.mimeType === FOLDER).map((f) => [f.id, f.name]));
+  const [folder, top] = await Promise.all([
+    request<Pick<DriveFile, 'userPermission'>>(`${DRIVE_API}/${trackerFolder}?fields=userPermission(role)`),
+    children([trackerFolder!], [FOLDER, SPREADSHEET]),
+  ]);
+  const folderEditable = roleCanEdit(folder.userPermission?.role);
+  const years = new Map(top.filter((f) => f.mimeType === FOLDER).map((f) => [f.id, f.title]));
   const inYears = years.size ? await children([...years.keys()], [SPREADSHEET]) : [];
   const sheets = [...top.filter((f) => f.mimeType === SPREADSHEET), ...inYears].map((file) => ({
     id: file.id,
-    name: file.name,
-    year: file.parents?.map((id) => years.get(id)).find(Boolean) ?? '',
+    name: file.title,
+    year: file.parents?.map((parent) => years.get(parent.id)).find(Boolean) ?? '',
+    canEdit: folderEditable && roleCanEdit(file.userPermission?.role),
   }));
   allowed.clear();
-  for (const sheet of sheets) allowed.add(sheet.id);
+  for (const sheet of sheets) allowed.set(sheet.id, sheet);
   return sheets;
 }
 
@@ -136,6 +150,8 @@ function sheetUrl(id: string): string {
   if (!allowed.has(id)) throw new Error('That sheet is not in your tracker folder, so the app left it alone.');
   return `${SHEETS_API}/${encodeURIComponent(id)}`;
 }
+
+const VIEW_ONLY = 'You can view this sheet but not change it. Ask its owner for Editor access.';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!token) throw new SignInNeeded();
@@ -157,7 +173,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error(
       body.includes('SERVICE_DISABLED') || body.includes('accessNotConfigured')
         ? 'The Google Drive or Sheets API is not turned on for this project. The README says where to turn it on.'
-        : "This Google account can't open your tracker folder or this sheet. Check that you signed in with the right account.",
+        : init?.method === 'POST'
+          ? VIEW_ONLY
+          : "This Google account can't open your tracker folder or this sheet. Check that you signed in with the right account.",
     );
   }
   if (response.status === 429) throw new Error('Google is busy. Wait a minute and try again.');
@@ -240,6 +258,7 @@ export const googleBackend: Backend = {
     return toWorkbook(await request<ApiSpreadsheet>(`${sheetUrl(id)}?${query}`));
   },
   async write(id, writes) {
+    if (!allowed.get(id)?.canEdit) throw new Error(VIEW_ONLY);
     // One request, so an entry is saved whole or not at all.
     await request(`${sheetUrl(id)}:batchUpdate`, {
       method: 'POST',

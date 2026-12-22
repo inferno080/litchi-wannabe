@@ -1,11 +1,11 @@
-import { Button, Card, chakra, Flex, Heading, HStack, Input, SimpleGrid, Stack, Stat, Text } from '@chakra-ui/react';
+import { Button, Card, chakra, Drawer, Flex, Heading, HStack, Input, SimpleGrid, Stack, Stat, Text } from '@chakra-ui/react';
 import { X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { headline, runningTotal, sum, totalBy } from '../model/stats';
 import type { Entry, Kind, Month } from '../model/types';
 import { RankedBars, RunningTotal } from './Charts';
 import { longDate, money, moneyWhole, percent } from './format';
-import { Switcher } from './parts';
+import { Sheet, Switcher } from './parts';
 
 export interface Filter {
   field: 'category' | 'account' | 'spentFor';
@@ -30,7 +30,7 @@ function Panel({ title, action, children }: { title: string; action?: ReactNode;
 
 const Empty = ({ children }: { children: ReactNode }) => <Text color="fg.muted" py="3">{children}</Text>;
 
-export function Home({ month, onOpen, onSeeAll }: { month: Month; onOpen: (e: Entry) => void; onSeeAll: () => void }) {
+export function Home({ month, canEdit, onOpen, onSeeAll }: { month: Month; canEdit: boolean; onOpen: (e: Entry) => void; onSeeAll: () => void }) {
   const { spend, balance, cashback, rate, rest } = headline(month);
   const spent = number(spend?.value) ?? sum(month.expenses.entries);
   const income = month.incomes ? sum(month.incomes.entries) : null;
@@ -68,7 +68,7 @@ export function Home({ month, onOpen, onSeeAll }: { month: Month; onOpen: (e: En
       </Panel>
 
       <Panel title="Latest expenses" action={<Button variant="ghost" me="-3" color="litchi.fg" onClick={onSeeAll}>See all</Button>}>
-        {recent.length ? <EntryList entries={recent} onOpen={onOpen} /> : <Empty>No expenses yet. Tap Add to enter the first one.</Empty>}
+        {recent.length ? <EntryList entries={recent} onOpen={onOpen} /> : <Empty>{canEdit ? 'No expenses yet. Tap Add to enter the first one.' : 'No expenses yet.'}</Empty>}
       </Panel>
 
       {rest.length > 0 && (
@@ -132,6 +132,34 @@ function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: (e: Entry) => void 
         </Text>
       </chakra.button>
     </chakra.li>
+  );
+}
+
+/** What a viewer sees in place of the edit form. */
+export function EntryDetails({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+  const rows: [string, string][] = [
+    ['Date', entry.date && longDate(entry.date)],
+    ['Category', entry.category],
+    ['Spent by', entry.spentBy],
+    ['Spent for', entry.spentFor],
+    ['Account', entry.account],
+    ['Cashback', entry.cashback === null ? '' : percent(entry.cashback)],
+    ['Auto-split', entry.autoSplit],
+  ];
+  return (
+    <Sheet title={entry.comments || entry.category || 'Entry'} onClose={onClose}>
+      <Drawer.Body px="5" pb="calc(1.5rem + env(safe-area-inset-bottom))">
+        <Text fontSize="4xl" fontWeight="700" mb="4">{money(entry.amount)}</Text>
+        <Stack gap="3">
+          {rows.filter(([, value]) => value).map(([label, value]) => (
+            <Flex key={label} justify="space-between" gap="4">
+              <Text color="fg.muted">{label}</Text>
+              <Text textAlign="end">{value}</Text>
+            </Flex>
+          ))}
+        </Stack>
+      </Drawer.Body>
+    </Sheet>
   );
 }
 
