@@ -1,8 +1,8 @@
 import { Badge, Box, Button, chakra, Container, Drawer, Flex, Grid, Heading, HStack, IconButton, Image, Stack, Text } from '@chakra-ui/react';
 import { ChartNoAxesColumn, ChevronDown, House, List, Plus, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { googleBackend, googleReady, isSignedIn, listSheets, prepareGoogle, SignInNeeded, signIn, signOut } from '../backend/google';
-import { parseMonth, tableOf } from '../model/parse';
+import { kindsOf, parseMonth, tableOf } from '../model/parse';
 import { saveEntry } from '../model/save';
 import { groupByYear, type SheetFile } from '../model/tracker';
 import type { Draft, Entry, Kind, Month } from '../model/types';
@@ -11,6 +11,7 @@ import { EntryForm } from './EntryForm';
 import { KIND_LABELS } from './format';
 import { Problem, Sheet } from './parts';
 import { lastSheet, rememberSheet } from './storage';
+import { useSlideIn, useSwipe } from './swipe';
 import { toaster } from './toaster';
 import { useUpdate } from './update';
 import { Charts, Entries, EntryDetails, type Filter, Home } from './Views';
@@ -35,6 +36,26 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const main = useRef<HTMLDivElement>(null);
+  useSlideIn(main, TABS.findIndex(({ value }) => value === tab));
+  // Older sheets have no ad hocs, so a change of month can leave that choice behind.
+  const shownKind = month && tableOf(month, kind) ? kind : 'expense';
+  // Swiping goes through the tabs on Entries on the way from Home to Charts.
+  const stops = month
+    ? TABS.flatMap<{ tab: Tab; kind: Kind }>(({ value }) => (value === 'entries' ? kindsOf(month).map((k) => ({ tab: value, kind: k })) : [{ tab: value, kind: shownKind }]))
+    : [];
+  useSwipe(!!month && !form && !choosing, (step) => {
+    const next = stops[stops.findIndex((stop) => stop.tab === tab && stop.kind === shownKind) + step];
+    if (!next) return;
+    setTab(next.tab);
+    if (next.kind !== shownKind) showKind(next.kind);
+  });
+
+  function showKind(next: Kind) {
+    setKind(next);
+    setFilter(null);
+  }
+
   // Reloading ends the sign-in and clears the form, so it only happens by itself without either.
   const updateReady = useUpdate(!signedIn && !form && !busy);
 
@@ -44,7 +65,7 @@ export function App() {
   useEffect(() => {
     // Braces matter: some browsers return a promise here, which React would call as a cleanup.
     window.scrollTo(0, 0);
-  }, [tab, month?.workbook.id]);
+  }, [tab, shownKind, month?.workbook.id]);
 
   /** Runs one task at a time and shows what went wrong, if anything did. */
   const run = useCallback(async (task: () => Promise<void>) => {
@@ -165,7 +186,7 @@ export function App() {
         </HStack>
       </Flex>
 
-      <Stack as="main" gap="5">
+      <Stack ref={main} as="main" gap="5">
         {!canEdit && <Badge size="lg" borderRadius="full" alignSelf="start">View only</Badge>}
         {updateReady && (
           <HStack bg="bg.muted" borderRadius="xl" px="4" py="1" justify="space-between">
@@ -185,16 +206,15 @@ export function App() {
             month={month}
             canEdit={canEdit}
             onOpen={(original) => setForm({ original })}
-            onSeeAll={(next) => { setKind(next); setFilter(null); setTab('entries'); }}
+            onSeeAll={(next) => { showKind(next); setTab('entries'); }}
           />
         )}
         {tab === 'entries' && (
           <Entries
             month={month}
-            // Older sheets have no ad hocs, so a change of month can leave this behind.
-            kind={tableOf(month, kind) ? kind : 'expense'}
+            kind={shownKind}
             filter={filter}
-            onKind={(next) => { setKind(next); setFilter(null); }}
+            onKind={showKind}
             onClearFilter={() => setFilter(null)}
             onOpen={(original) => setForm({ original })}
           />

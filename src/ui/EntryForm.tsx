@@ -1,7 +1,7 @@
 import { Box, Button, chakra, Drawer, Field as FormField, HStack, IconButton, Input, NativeSelect, RadioCard, Stack, Text } from '@chakra-ui/react';
 import { Plus } from 'lucide-react';
 import { type FormEvent, useRef, useState } from 'react';
-import { tableOf } from '../model/parse';
+import { kindsOf, tableOf } from '../model/parse';
 import { suggestCashback } from '../model/save';
 import { adhocMeanings } from '../model/stats';
 import type { Draft, Entry, Field, Kind, Month, Table } from '../model/types';
@@ -147,7 +147,7 @@ export function EntryForm({ month, original, onSave, onClose, onSignIn }: Props)
     );
 
   const noun = KIND_LABELS[kind].one.toLowerCase();
-  const kinds = (['expense', 'income', 'adhoc'] as const).filter((k) => tableOf(month, k));
+  const kinds = kindsOf(month);
   return (
     <Sheet title={original ? `Edit ${noun}` : `Add ${noun}`} onClose={onClose}>
       <chakra.form onSubmit={submit} display="contents">

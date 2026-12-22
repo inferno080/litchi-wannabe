@@ -107,7 +107,8 @@ export function RunningTotal({ points }: { points: { x: string; y: number }[] })
   const ticks = points.filter((_, i) => i % step === 0).map((p) => p.x);
   return (
     <>
-      <div style={{ height: 220 }}>
+      {/* Dragging along this chart reads its values, so it doesn't change the page. */}
+      <div data-swipe="off" style={{ height: 220 }}>
         <ResponsiveLine
           data={[{ id: 'Spent so far', data: points }]}
           margin={{ top: 12, right: 24, bottom: 30, left: 46 }}

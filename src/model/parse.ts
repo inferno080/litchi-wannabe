@@ -160,3 +160,7 @@ export function parseMonth(workbook: Workbook): Month {
 export function tableOf(month: Month, kind: Kind): Table | null {
   return { expense: month.expenses, income: month.incomes, adhoc: month.adhocs }[kind];
 }
+
+/** The kinds of entry this sheet has, in the order the app shows them. */
+export const kindsOf = (month: Month): Kind[] =>
+  (['expense', 'income', 'adhoc'] as const).filter((kind) => tableOf(month, kind));

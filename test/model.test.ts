@@ -6,6 +6,7 @@ import { adhocMeanings, headline, runningTotal, sum } from '../src/model/stats';
 import { folderId, groupByYear, roleCanEdit } from '../src/model/tracker';
 import type { Backend, Month } from '../src/model/types';
 import { evaluateArithmetic, isoToSerial, serialToIso } from '../src/model/values';
+import { swipeStep } from '../src/ui/swipe';
 import { createFakeBackend } from './fake-backend';
 
 let backend: Backend;
@@ -195,5 +196,22 @@ describe('ad hocs', () => {
     const balance = month.summary.find((item) => /owes/.test(item.label))!;
     Object.assign(balance, { label: 'Alex owes Sam ($)', value: -20 });
     expect(adhocMeanings(month)).toEqual(expected);
+  });
+});
+
+describe('swiping between pages', () => {
+  const swipe = (x1: number, y1: number, x2: number, y2: number, ms = 200) =>
+    swipeStep({ x: x1, y: y1, time: 0 }, { x: x2, y: y2, time: ms }, 390);
+
+  it('goes forward on a left swipe and back on a right one', () => {
+    expect(swipe(300, 400, 150, 410)).toBe(1);
+    expect(swipe(100, 400, 250, 390)).toBe(-1);
+  });
+  it('ignores scrolling, short or slow drags, and the edges the phone uses', () => {
+    expect(swipe(300, 600, 200, 300)).toBe(0);
+    expect(swipe(200, 400, 160, 400)).toBe(0);
+    expect(swipe(300, 400, 150, 400, 900)).toBe(0);
+    expect(swipe(10, 400, 250, 400)).toBe(0);
+    expect(swipe(385, 400, 150, 400)).toBe(0);
   });
 });

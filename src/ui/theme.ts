@@ -7,7 +7,10 @@ export const system = createSystem(
   defaultConfig,
   defineConfig({
     globalCss: {
-      html: { colorPalette: 'litchi' },
+      // No sideways overscroll, so a page swipe isn't also the browser's back gesture.
+      html: { colorPalette: 'litchi', overscrollBehaviorX: 'none' },
+      // The slide between pages must not make the document scroll sideways.
+      '#root': { overflowX: 'clip' },
       body: { bg: 'bg.subtle', color: 'fg', minHeight: '100dvh' },
       'button, input, select': { WebkitTapHighlightColor: 'transparent' },
     },
