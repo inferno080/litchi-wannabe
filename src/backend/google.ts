@@ -1,7 +1,14 @@
 import { folderId, type SheetFile } from '../model/tracker';
 import type { Backend, Cell, CellValue, CellWrite, Workbook } from '../model/types';
 
-const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+/**
+ * A secret is easily pasted with a line break after it. Google's library trims the id
+ * it sends but compares the reply with the untrimmed one, so it would silently drop a
+ * successful sign-in and report that the window was closed.
+ */
+export const cleanClientId = (value: string | undefined) => value?.trim() || undefined;
+
+const clientId = cleanClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined);
 const trackerFolder = folderId(import.meta.env.VITE_TRACKER_FOLDER as string | undefined);
 export const googleReady = Boolean(clientId && trackerFolder);
 
@@ -46,6 +53,13 @@ export function prepareGoogle(): Promise<void> {
   return script;
 }
 
+const POPUP_ERRORS: Record<string, string> = {
+  popup_failed_to_open: 'Your browser blocked the sign-in window. Allow popups for this site and try again.',
+  // Google also reports this after its window shows an error page and is closed.
+  popup_closed: "Google's window closed before you were signed in. Try again. If it showed an error, the setup steps in the README may help.",
+  unknown: "Google sign-in didn't work. Try again.",
+};
+
 export async function signIn(): Promise<void> {
   await prepareGoogle();
   await new Promise<void>((resolve, reject) => {
@@ -61,14 +75,7 @@ export async function signIn(): Promise<void> {
           token = response.access_token;
           resolve();
         },
-        error_callback: (error) =>
-          reject(
-            new Error(
-              error.type === 'popup_failed_to_open'
-                ? 'Your browser blocked the sign-in window. Allow popups for this site and try again.'
-                : 'Sign-in was closed before it finished.',
-            ),
-          ),
+        error_callback: (error) => reject(new Error(POPUP_ERRORS[error.type] ?? POPUP_ERRORS.unknown)),
       })
       .requestAccessToken({ prompt: '' });
   });

@@ -1,7 +1,6 @@
 import { Box, Button, chakra, Container, Drawer, Flex, Grid, Heading, HStack, IconButton, Image, Stack, Text } from '@chakra-ui/react';
 import { ChartNoAxesColumn, ChevronDown, House, List, Plus, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createDemoBackend } from '../backend/demo';
+import { useCallback, useEffect, useState } from 'react';
 import { googleBackend, googleReady, isSignedIn, listSheets, prepareGoogle, SignInNeeded, signIn, signOut } from '../backend/google';
 import { parseMonth } from '../model/parse';
 import { saveEntry } from '../model/save';
@@ -23,7 +22,6 @@ const TABS = [
 const message = (reason: unknown) => (reason instanceof Error ? reason.message : 'Something went wrong. Try again.');
 
 export function App() {
-  const [demo, setDemo] = useState(false);
   const [signedIn, setSignedIn] = useState(isSignedIn);
   const [sheets, setSheets] = useState<SheetFile[] | null>(null);
   const [month, setMonth] = useState<Month | null>(null);
@@ -34,7 +32,6 @@ export function App() {
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const backend = useMemo(() => (demo ? createDemoBackend() : googleBackend), [demo]);
 
   useEffect(() => {
     if (googleReady) prepareGoogle().catch(() => {});
@@ -81,13 +78,13 @@ export function App() {
     });
 
   const refresh = () =>
-    month && run(async () => setMonth(parseMonth(await backend.load(month.workbook.id))));
+    month && run(async () => setMonth(parseMonth(await googleBackend.load(month.workbook.id))));
 
   async function save(entryKind: Kind, draft: Draft) {
     const original = form?.original;
     try {
       const next = await saveEntry(
-        backend, month!.workbook.id, original ? { original, draft } : { kind: entryKind, draft },
+        googleBackend, month!.workbook.id, original ? { original, draft } : { kind: entryKind, draft },
       );
       setMonth(next);
       setForm(null);
@@ -104,19 +101,12 @@ export function App() {
   }
 
   function leave() {
-    if (!demo) signOut();
-    setDemo(false);
+    signOut();
     setSignedIn(false);
     setSheets(null);
     setMonth(null);
     setChoosing(false);
     setTab('home');
-  }
-
-  async function startDemo() {
-    const sample = createDemoBackend();
-    setMonth(parseMonth(await sample.load('demo')));
-    setDemo(true);
   }
 
   if (!month) {
@@ -142,14 +132,13 @@ export function App() {
               <Button size="xl" borderRadius="xl" variant="outline" loading={busy} onClick={findSheets}>Check for new sheets</Button>
             </>
           )}
-          <Button size="xl" borderRadius="xl" variant={googleReady ? 'outline' : 'solid'} onClick={startDemo}>Try it with sample data</Button>
         </Stack>
       </Box>
     );
   }
 
-  const expired = !demo && !signedIn;
-  const year = demo ? '' : sheets?.find((file) => file.id === month.workbook.id)?.year;
+  const expired = !signedIn;
+  const year = sheets?.find((file) => file.id === month.workbook.id)?.year;
   const title = [month.workbook.title, year].filter(Boolean).join(', ');
   return (
     <Container maxW="35rem" px="5" pb="calc(7rem + env(safe-area-inset-bottom))">
@@ -166,7 +155,6 @@ export function App() {
       </Flex>
 
       <Stack as="main" gap="5">
-        {demo && <Text bg="bg.muted" borderRadius="xl" px="4" py="2" fontSize="sm">Sample data. Changes disappear when you close the app.</Text>}
         {expired && (
           <HStack bg="bg.muted" borderRadius="xl" px="4" py="1" justify="space-between">
             <Text fontSize="sm">Your Google sign-in ran out.</Text>
@@ -246,9 +234,9 @@ export function App() {
           <Drawer.Body px="5" pb="calc(1.25rem + env(safe-area-inset-bottom))">
             <Stack gap="3">
               {error && <Problem>{error}</Problem>}
-              {!demo && <SheetList sheets={sheets} current={month.workbook.id} busy={busy} onOpen={open} />}
-              {!demo && <Button size="xl" borderRadius="xl" loading={busy} onClick={findSheets}>Check for new sheets</Button>}
-              <Button size="xl" borderRadius="xl" variant="outline" onClick={leave}>{demo ? 'Leave sample data' : 'Sign out'}</Button>
+              <SheetList sheets={sheets} current={month.workbook.id} busy={busy} onOpen={open} />
+              <Button size="xl" borderRadius="xl" loading={busy} onClick={findSheets}>Check for new sheets</Button>
+              <Button size="xl" borderRadius="xl" variant="outline" onClick={leave}>Sign out</Button>
             </Stack>
           </Drawer.Body>
         </Sheet>

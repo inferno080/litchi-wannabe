@@ -1,5 +1,5 @@
-import type { Backend, Cell, CellValue, Tab, Workbook } from '../model/types';
-import { evaluateArithmetic, isoToSerial } from '../model/values';
+import type { Backend, Cell, CellValue, Tab, Workbook } from '../src/model/types';
+import { evaluateArithmetic, isoToSerial } from '../src/model/values';
 
 /** Invented data in the same layout as a monthly sheet, held in memory. */
 const CATEGORIES = ['Grocery', 'Dining', 'Rent', 'Transit', 'Travel', 'Health', 'Streaming', 'Utilities', 'Shopping', 'Miscellaneous'];
@@ -76,7 +76,7 @@ function build(): Workbook {
       ...INCOMES.map((r) => [dateCell(r[0]), cell(r[1], INCOME_CATEGORIES), cell(r[2]), cell(r[3], ACCOUNTS), cell(r[4])]),
     ],
   };
-  const workbook = { id: 'demo', title: 'December (sample)', tabs: [expenses, incomes] };
+  const workbook = { id: 'fake', title: 'December', tabs: [expenses, incomes] };
   recalculate(expenses);
   return workbook;
 }
@@ -108,7 +108,7 @@ function recalculate(tab: Tab) {
   put(10, owed > 0 ? 'Sam owes Alex ($)' : 'Alex owes Sam ($)', owed, owed.toFixed(2));
 }
 
-export function createDemoBackend(): Backend {
+export function createFakeBackend(): Backend {
   const workbook = build();
   return {
     load: async () => structuredClone(workbook),

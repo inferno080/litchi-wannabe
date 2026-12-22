@@ -35,7 +35,7 @@ In this repository, open [Settings > Secrets and variables > Actions](https://gi
 
 After that, every push to `main` deploys by itself. If you change a secret, run the workflow again.
 
-When you sign in, Google warns that the app is unverified, because it is still in testing. Sign-in lasts about an hour, then asks again.
+When you sign in, Google warns that it hasn't verified the app, because it is still in testing. Choose **Continue**, then tick both permissions. Sign-in lasts about an hour, then asks again.
 
 ### What is still public
 
@@ -68,6 +68,14 @@ A new sheet shows up the next time you sign in or tap **Check for new sheets**.
 | Create sheets | Allowed, because Google has no "edit but not create" permission | Has no code that does this |
 | Delete files | Not allowed | Not possible |
 
+### If sign-in fails
+
+Google shows the reason in its own window before that closes:
+
+- **The OAuth client was not found:** `GOOGLE_CLIENT_ID` isn't the client ID from step 1.
+- **origin_mismatch:** add `https://inferno080.github.io` to the client's **Authorized JavaScript origins**. Changes can take a few minutes.
+- **access_denied:** the account you picked isn't a test user yet.
+
 ## What a monthly sheet needs
 
 Create the month's sheet in its year folder as usual, then choose it from the month menu.
@@ -92,4 +100,9 @@ npm run dev
 npm test
 ```
 
-Choose **Try it with sample data**, which needs no Google account or settings.
+To sign in locally, add `http://localhost:5173` to the client's **Authorized JavaScript origins**, and put your values in a file named `.env.local`, which Git ignores:
+
+```sh
+VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+VITE_TRACKER_FOLDER=https://drive.google.com/drive/folders/your-folder
+```
