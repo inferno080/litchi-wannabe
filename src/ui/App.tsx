@@ -2,12 +2,13 @@ import { Badge, Box, Button, chakra, Container, Drawer, Flex, Grid, Heading, HSt
 import { ChartNoAxesColumn, ChevronDown, House, List, Plus, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { googleBackend, googleReady, isSignedIn, listSheets, prepareGoogle, SignInNeeded, signIn, signOut } from '../backend/google';
-import { parseMonth } from '../model/parse';
+import { parseMonth, tableOf } from '../model/parse';
 import { saveEntry } from '../model/save';
 import { groupByYear, type SheetFile } from '../model/tracker';
 import type { Draft, Entry, Kind, Month } from '../model/types';
 import { ThemeToggle, useColorMode } from './color-mode';
 import { EntryForm } from './EntryForm';
+import { KIND_LABELS } from './format';
 import { Problem, Sheet } from './parts';
 import { lastSheet, rememberSheet } from './storage';
 import { toaster } from './toaster';
@@ -94,7 +95,7 @@ export function App() {
       setMonth(next);
       setForm(null);
       if (!original) setFilter(null);
-      toaster.create({ title: original ? 'Changes saved' : `${entryKind === 'expense' ? 'Expense' : 'Income'} added` });
+      toaster.create({ title: original ? 'Changes saved' : `${KIND_LABELS[entryKind].one} added` });
     } catch (reason) {
       if (reason instanceof SignInNeeded) {
         setSignedIn(false);
@@ -174,13 +175,14 @@ export function App() {
             month={month}
             canEdit={canEdit}
             onOpen={(original) => setForm({ original })}
-            onSeeAll={() => { setKind('expense'); setFilter(null); setTab('entries'); }}
+            onSeeAll={(next) => { setKind(next); setFilter(null); setTab('entries'); }}
           />
         )}
         {tab === 'entries' && (
           <Entries
             month={month}
-            kind={kind}
+            // Older sheets have no ad hocs, so a change of month can leave this behind.
+            kind={tableOf(month, kind) ? kind : 'expense'}
             filter={filter}
             onKind={(next) => { setKind(next); setFilter(null); }}
             onClearFilter={() => setFilter(null)}
@@ -228,7 +230,7 @@ export function App() {
         {canEdit && <Button size="xl" borderRadius="xl" onClick={() => setForm({ original: null })}><Plus /> Add</Button>}
       </Grid>
 
-      {form?.original && !canEdit && <EntryDetails entry={form.original} onClose={() => setForm(null)} />}
+      {form?.original && !canEdit && <EntryDetails month={month} entry={form.original} onClose={() => setForm(null)} />}
       {form && canEdit && (
         <EntryForm
           month={month}

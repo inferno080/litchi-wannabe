@@ -94,6 +94,7 @@ Create the month's sheet in its year folder as usual, then choose it from the mo
 
 - A tab named **Expenses** with headings in the first row. `Date`, `Category` and `Amount` are required. `Spent By`, `Spent For`, `Account`, `CashBack Earned`, `Auto-Split` and `Comments` are used when present.
 - Optionally, a tab named **Incomes** with the same kind of headings.
+- Optionally, an **Ad Hocs** list to the right of the expenses table: a cell that says `Ad Hocs`, with `Amount` and `Comment` headings in the row below it. The app then shows, adds and edits ad hocs too. Your Carry Over formula has to include the amounts, for example `=100 + SUM(M11:M1000)`. The app never changes that formula.
 
 Columns can be in any order. Categories, people and accounts come from each sheet's own dropdowns, so they can change from month to month. Figures the sheet calculates to the right of the expenses table, such as who owes whom, are shown as they are.
 

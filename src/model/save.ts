@@ -1,4 +1,4 @@
-import { isCalculated, parseMonth } from './parse';
+import { isCalculated, parseMonth, tableOf } from './parse';
 import type { Backend, CellValue, CellWrite, Draft, Entry, Field, Kind, Month, Table } from './types';
 import { evaluateArithmetic, isPlainNumber, isoToSerial } from './values';
 
@@ -25,13 +25,13 @@ function toCellValue(field: Field, text: string): CellValue {
 }
 
 function tableFor(month: Month, kind: Kind): Table {
-  const table = kind === 'expense' ? month.expenses : month.incomes;
-  if (!table) throw new SaveError('This sheet has no Incomes tab.');
+  const table = tableOf(month, kind);
+  if (!table) throw new SaveError(`This sheet has no ${kind === 'adhoc' ? 'Ad Hocs list' : 'Incomes tab'}.`);
   return table;
 }
 
 function planRow(table: Table, row: number, draft: Draft): CellWrite[] {
-  if (row < 1 || row >= table.tab.rowCount) {
+  if (row <= table.headerRow || row >= table.tab.rowCount) {
     throw new SaveError(`The ${table.tab.title} tab has no empty rows left. Add some in Google Sheets.`);
   }
   const writes: CellWrite[] = [];
@@ -54,11 +54,11 @@ function planRow(table: Table, row: number, draft: Draft): CellWrite[] {
 
 /** Plans a new entry in the first free row under the existing ones. */
 export function planAdd(month: Month, kind: Kind, draft: Draft): CellWrite[] {
-  if (!draft.date) throw new SaveError('Pick a date.');
-  if (!draft.category) throw new SaveError('Pick a category.');
-  if (!draft.amount?.trim()) throw new SaveError('Enter an amount.');
   const table = tableFor(month, kind);
-  const last = Math.max(0, ...table.entries.map((e) => e.row));
+  if (table.columns.date !== undefined && !draft.date) throw new SaveError('Pick a date.');
+  if (table.columns.category !== undefined && !draft.category) throw new SaveError('Pick a category.');
+  if (!draft.amount?.trim()) throw new SaveError('Enter an amount.');
+  const last = Math.max(table.headerRow, ...table.entries.map((e) => e.row));
   return planRow(table, last + 1, draft);
 }
 

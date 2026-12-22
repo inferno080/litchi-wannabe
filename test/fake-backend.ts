@@ -52,7 +52,10 @@ const dateCell = (iso: string): Cell => ({
   numberFormat: { type: 'DATE', pattern: 'dd/mm/yyyy' },
 });
 
-function build(): Workbook {
+const CARRY_BASE = 100;
+const ADHOCS: [number | string, string][] = [[40, 'Concert tickets'], [-15, 'Cash back from Sam']];
+
+function build(adhocs: boolean): Workbook {
   const head = (names: string[]) => names.map((name) => cell(name));
   const expenseRow = (r: Row) => [
     dateCell(r[0]), cell(r[1], CATEGORIES), cell(r[2], PEOPLE), cell(r[3], PEOPLE), cell(r[4]),
@@ -77,6 +80,15 @@ function build(): Workbook {
     ],
   };
   const workbook = { id: 'fake', title: 'December', tabs: [expenses, incomes] };
+  if (adhocs) {
+    const put = (row: number, amount: string | number, comment: string) => {
+      expenses.cells[row][12] = cell(amount);
+      expenses.cells[row][13] = cell(comment);
+    };
+    put(9, 'Ad Hocs', '');
+    put(10, 'Amount', 'Comment');
+    ADHOCS.forEach(([amount, comment], i) => put(11 + i, amount, comment));
+  }
   recalculate(expenses);
   return workbook;
 }
@@ -92,24 +104,30 @@ function recalculate(tab: Tab) {
   }));
   const total = rows.reduce((t, r) => t + r.amount, 0);
   const cashback = rows.reduce((t, r) => t + r.amount * r.rate, 0);
-  let owed = 0;
+  const hasAdhocs = tab.cells[9][12]?.effective?.stringValue === 'Ad Hocs';
+  const carry = hasAdhocs
+    ? tab.cells.slice(11).reduce((t, r) => t + (r[12]?.effective?.numberValue ?? 0), CARRY_BASE)
+    : 0;
+  let owed = carry;
   for (const r of rows.filter((r) => r.split)) {
     if (r.by === 'Alex') owed += r.amount;
     if (r.for === 'Both') owed -= r.amount / 2;
     if (r.for === 'Alex' || (r.by === 'Alex' && r.for === 'Group')) owed -= r.amount;
   }
-  const put = (row: number, label: string, value: number, formatted: string) => {
-    tab.cells[row][10] = { entered: { stringValue: label }, effective: { stringValue: label } };
-    tab.cells[row][11] = { entered: { formulaValue: '=SAMPLE()' }, effective: { numberValue: value }, formatted };
+  const put = (row: number, label: string, value: number, formatted: string, col = 10) => {
+    tab.cells[row][col] = { entered: { stringValue: label }, effective: { stringValue: label } };
+    tab.cells[row][col + 1] = { entered: { formulaValue: '=SAMPLE()' }, effective: { numberValue: value }, formatted };
   };
   put(7, 'Weighted Cashback (%)', cashback / total, `${((cashback / total) * 100).toFixed(2)}%`);
   put(8, 'Cashback Earned ($)', cashback, cashback.toFixed(2));
   put(9, 'Total Spend ($)', total, total.toFixed(2));
   put(10, owed > 0 ? 'Sam owes Alex ($)' : 'Alex owes Sam ($)', owed, owed.toFixed(2));
+  if (hasAdhocs) put(7, 'Carry Over', carry, carry.toFixed(2), 12);
 }
 
-export function createFakeBackend(): Backend {
-  const workbook = build();
+/** With `adhocs`, the sheet has the 2027 layout: an Ad Hocs list that feeds Carry Over. */
+export function createFakeBackend({ adhocs = false } = {}): Backend {
+  const workbook = build(adhocs);
   return {
     load: async () => structuredClone(workbook),
     async write(_id, writes) {
