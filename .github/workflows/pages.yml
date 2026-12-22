@@ -31,7 +31,8 @@ jobs:
           VITE_TRACKER_FOLDER: ${{ secrets.TRACKER_FOLDER }}
         run: |
           if [ "$GITHUB_REF" = refs/heads/main ] && { [ -z "$VITE_GOOGLE_CLIENT_ID" ] || [ -z "$VITE_TRACKER_FOLDER" ]; }; then
-            echo "::warning::GOOGLE_CLIENT_ID or TRACKER_FOLDER is not set, so this build only has sample data. See the README."
+            echo "::error::Add the GOOGLE_CLIENT_ID and TRACKER_FOLDER secrets, then run this again. See the README."
+            exit 1
           fi
           npm run build
       - if: github.ref == 'refs/heads/main'

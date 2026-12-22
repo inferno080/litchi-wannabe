@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createDemoBackend } from '../src/backend/demo';
-import { toBatchUpdate } from '../src/backend/google';
+import { cleanClientId, toBatchUpdate } from '../src/backend/google';
 import { parseMonth } from '../src/model/parse';
 import { planAdd, planEdit, saveEntry, suggestCashback } from '../src/model/save';
 import { headline, runningTotal, sum } from '../src/model/stats';
 import { folderId, groupByYear } from '../src/model/tracker';
 import type { Backend, Month } from '../src/model/types';
 import { evaluateArithmetic, isoToSerial, serialToIso } from '../src/model/values';
+import { createFakeBackend } from './fake-backend';
 
 let backend: Backend;
 let month: Month;
 beforeEach(async () => {
-  backend = createDemoBackend();
-  month = parseMonth(await backend.load('demo'));
+  backend = createFakeBackend();
+  month = parseMonth(await backend.load('fake'));
 });
 const draft = { date: '2026-12-22', category: 'Dining', amount: '12.50' };
 
@@ -29,6 +29,14 @@ describe('values', () => {
     for (const bad of ['', '5+', '1.2.3', 'A1+2', 'SUM(1)', '1/0', '(1', '2 3', '1e5']) {
       expect(evaluateArithmetic(bad), bad).toBeNull();
     }
+  });
+});
+
+describe('client id', () => {
+  it('drops stray whitespace, so a successful sign-in is not ignored', () => {
+    expect(cleanClientId('123-abc.apps.googleusercontent.com\n')).toBe('123-abc.apps.googleusercontent.com');
+    expect(cleanClientId(' \n')).toBeUndefined();
+    expect(cleanClientId(undefined)).toBeUndefined();
   });
 });
 
@@ -55,12 +63,12 @@ describe('tracker folder', () => {
 
 describe('reading', () => {
   it('finds columns by heading when they move', async () => {
-    const workbook = await backend.load('demo');
+    const workbook = await backend.load('fake');
     for (const row of workbook.tabs[1].cells) row.reverse();
     expect(sum(parseMonth(workbook).incomes!.entries)).toBeCloseTo(sum(month.incomes!.entries));
   });
   it('ignores unused rows that only hold default values', async () => {
-    const workbook = await backend.load('demo');
+    const workbook = await backend.load('fake');
     const row: (typeof workbook.tabs)[0]['cells'][0] = [];
     row[5] = { entered: { stringValue: 'Store Card' }, effective: { stringValue: 'Store Card' } };
     row[7] = { entered: { stringValue: 'Yes' }, effective: { stringValue: 'Yes' } };
@@ -78,7 +86,7 @@ describe('reading', () => {
     expect(rest).toEqual([]);
   });
   it('explains a missing tab or heading', async () => {
-    const workbook = await backend.load('demo');
+    const workbook = await backend.load('fake');
     workbook.tabs[0].cells[0][4] = {};
     expect(() => parseMonth(workbook)).toThrow(/no amount heading/);
     expect(() => parseMonth({ ...workbook, tabs: [] })).toThrow(/no Expenses tab/);
@@ -92,16 +100,16 @@ describe('reading', () => {
 
 describe('saving', () => {
   it('adds an entry below the last one and touches only its cells', async () => {
-    const before = await backend.load('demo');
-    const next = await saveEntry(backend, 'demo', { kind: 'expense', draft });
+    const before = await backend.load('fake');
+    const next = await saveEntry(backend, 'fake', { kind: 'expense', draft });
     expect(next.expenses.entries.at(-1)).toMatchObject({ row: 15, amount: 12.5, category: 'Dining', date: '2026-12-22' });
     expect(next.workbook.tabs[0].cells.slice(0, 15).map((r) => r.slice(0, 9))).toEqual(
       before.tabs[0].cells.slice(0, 15).map((r) => r.slice(0, 9)),
     );
   });
   it('does not overwrite a row someone else added after the last load', async () => {
-    await saveEntry(backend, 'demo', { kind: 'expense', draft });
-    const next = await saveEntry(backend, 'demo', { kind: 'expense', draft: { ...draft, amount: '1' } });
+    await saveEntry(backend, 'fake', { kind: 'expense', draft });
+    const next = await saveEntry(backend, 'fake', { kind: 'expense', draft: { ...draft, amount: '1' } });
     expect(next.expenses.entries.slice(-2).map((e) => e.amount)).toEqual([12.5, 1]);
   });
   it('stores a sum as arithmetic, and text starting with = as text', () => {
@@ -117,15 +125,15 @@ describe('saving', () => {
     expect(() => planEdit(month, sumRow, { amount: '1' })).toThrow(/formula/);
     expect(planEdit(month, sumRow, { comments: 'ok' })).toHaveLength(1);
 
-    const workbook = await backend.load('demo');
+    const workbook = await backend.load('fake');
     workbook.tabs[0].cells[15] = [];
     workbook.tabs[0].cells[15][6] = { effective: { numberValue: 0 } };
     expect(() => planAdd(parseMonth(workbook), 'expense', { ...draft, cashback: '5' })).toThrow(/formula/);
   });
   it('refuses an edit when the row changed in the meantime', async () => {
     const original = month.expenses.entries[2];
-    await saveEntry(backend, 'demo', { original, draft: { amount: '1700' } });
-    await expect(saveEntry(backend, 'demo', { original, draft: { comments: 'x' } })).rejects.toThrow(/changed in the sheet/);
+    await saveEntry(backend, 'fake', { original, draft: { amount: '1700' } });
+    await expect(saveEntry(backend, 'fake', { original, draft: { comments: 'x' } })).rejects.toThrow(/changed in the sheet/);
   });
   it('clears a value without touching formatting', () => {
     const [write] = planEdit(month, month.expenses.entries[2], { comments: '' });
