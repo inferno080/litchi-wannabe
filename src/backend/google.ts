@@ -1,15 +1,22 @@
+import { folderId, type SheetFile } from '../model/tracker';
 import type { Backend, Cell, CellValue, CellWrite, Workbook } from '../model/types';
 
-const config = {
-  clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined,
-  apiKey: import.meta.env.VITE_GOOGLE_API_KEY as string | undefined,
-  appId: import.meta.env.VITE_GOOGLE_APP_ID as string | undefined,
-};
-export const googleReady = Boolean(config.clientId && config.apiKey && config.appId);
+const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+const trackerFolder = folderId(import.meta.env.VITE_TRACKER_FOLDER as string | undefined);
+export const googleReady = Boolean(clientId && trackerFolder);
 
-/** Only the files the person picks, not everything in their Drive. */
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
-const API = 'https://sheets.googleapis.com/v4/spreadsheets';
+/**
+ * Reading file names finds the sheets, and editing spreadsheets saves entries.
+ * Neither lets the app delete a Drive file: that needs a broader Drive scope.
+ */
+const SCOPES = [
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/spreadsheets',
+] as const;
+const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
+const FOLDER = 'application/vnd.google-apps.folder';
+const SPREADSHEET = 'application/vnd.google-apps.spreadsheet';
 
 export class SignInNeeded extends Error {}
 
@@ -29,19 +36,14 @@ function loadScript(src: string): Promise<void> {
   });
 }
 
-let scripts: Promise<unknown> | null = null;
+let script: Promise<void> | null = null;
 /** Loaded early, because phones block a sign-in popup that opens after a wait. */
-export function prepareGoogle(): Promise<unknown> {
-  scripts ??= Promise.all([
-    loadScript('https://accounts.google.com/gsi/client'),
-    loadScript('https://apis.google.com/js/api.js').then(
-      () => new Promise<void>((resolve) => gapi.load('picker', () => resolve())),
-    ),
-  ]).catch((error) => {
-    scripts = null;
+export function prepareGoogle(): Promise<void> {
+  script ??= loadScript('https://accounts.google.com/gsi/client').catch((error) => {
+    script = null;
     throw error;
   });
-  return scripts;
+  return script;
 }
 
 export async function signIn(): Promise<void> {
@@ -49,12 +51,12 @@ export async function signIn(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     google.accounts.oauth2
       .initTokenClient({
-        client_id: config.clientId!,
-        scope: SCOPE,
+        client_id: clientId!,
+        scope: SCOPES.join(' '),
         callback: (response) => {
           if (response.error) return reject(new Error(response.error_description || response.error));
-          if (!google.accounts.oauth2.hasGrantedAllScopes(response, SCOPE)) {
-            return reject(new Error('Tick the Google Drive box when you sign in, so the app can open your sheet.'));
+          if (!google.accounts.oauth2.hasGrantedAllScopes(response, ...SCOPES)) {
+            return reject(new Error('Tick both boxes when you sign in, so the app can find and open your sheets.'));
           }
           token = response.access_token;
           resolve();
@@ -77,37 +79,55 @@ export const isSignedIn = () => token !== null;
 export function signOut() {
   if (token) google.accounts.oauth2.revoke(token, () => {});
   token = null;
+  allowed.clear();
 }
 
-export interface PickedFile {
+/** Ids found in the tracker folder. The app opens and edits nothing else. */
+const allowed = new Set<string>();
+
+interface DriveFile {
   id: string;
   name: string;
+  mimeType: string;
+  parents?: string[];
 }
 
-/** Opens Google's file picker. Resolves to [] when the person cancels. */
-export async function pickSheets(): Promise<PickedFile[]> {
-  await prepareGoogle();
-  if (!token) throw new SignInNeeded();
-  return new Promise((resolve) => {
-    const view = new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS)
-      .setMimeTypes('application/vnd.google-apps.spreadsheet')
-      .setMode(google.picker.DocsViewMode.LIST);
-    new google.picker.PickerBuilder()
-      .addView(view)
-      .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
-      .setOAuthToken(token!)
-      .setDeveloperKey(config.apiKey!)
-      .setAppId(config.appId!)
-      .setCallback((data) => {
-        if (data.action === google.picker.Action.PICKED) {
-          resolve((data.docs ?? []).map((doc) => ({ id: doc.id, name: doc.name ?? 'Untitled' })));
-        } else if (data.action === google.picker.Action.CANCEL) {
-          resolve([]);
-        }
-      })
-      .build()
-      .setVisible(true);
-  });
+async function children(parents: string[], types: string[]): Promise<DriveFile[]> {
+  const files: DriveFile[] = [];
+  const either = (tests: string[]) => `(${tests.join(' or ')})`;
+  let pageToken = '';
+  do {
+    const query = new URLSearchParams({
+      q: `trashed = false and ${either(parents.map((id) => `'${id}' in parents`))} and ${either(types.map((t) => `mimeType = '${t}'`))}`,
+      fields: 'nextPageToken,files(id,name,mimeType,parents)',
+      pageSize: '1000',
+    });
+    if (pageToken) query.set('pageToken', pageToken);
+    const page = await request<{ files?: DriveFile[]; nextPageToken?: string }>(`${DRIVE_API}?${query}`);
+    files.push(...(page.files ?? []));
+    pageToken = page.nextPageToken ?? '';
+  } while (pageToken);
+  return files;
+}
+
+/** Lists the sheets in the tracker folder and in each year folder inside it. */
+export async function listSheets(): Promise<SheetFile[]> {
+  const top = await children([trackerFolder!], [FOLDER, SPREADSHEET]);
+  const years = new Map(top.filter((f) => f.mimeType === FOLDER).map((f) => [f.id, f.name]));
+  const inYears = years.size ? await children([...years.keys()], [SPREADSHEET]) : [];
+  const sheets = [...top.filter((f) => f.mimeType === SPREADSHEET), ...inYears].map((file) => ({
+    id: file.id,
+    name: file.name,
+    year: file.parents?.map((id) => years.get(id)).find(Boolean) ?? '',
+  }));
+  allowed.clear();
+  for (const sheet of sheets) allowed.add(sheet.id);
+  return sheets;
+}
+
+function sheetUrl(id: string): string {
+  if (!allowed.has(id)) throw new Error('That sheet is not in your tracker folder, so the app left it alone.');
+  return `${SHEETS_API}/${encodeURIComponent(id)}`;
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -119,17 +139,22 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     });
   } catch {
-    throw new Error("Couldn't reach Google Sheets. Check your connection, then refresh before trying again.");
+    throw new Error("Couldn't reach Google. Check your connection, then refresh before trying again.");
   }
   if (response.status === 401) {
     token = null;
     throw new SignInNeeded();
   }
   if (response.status === 403 || response.status === 404) {
-    throw new Error("The app can't open or change this sheet. Choose it again from Google Drive, and check that you can edit it.");
+    const body = await response.text().catch(() => '');
+    throw new Error(
+      body.includes('SERVICE_DISABLED') || body.includes('accessNotConfigured')
+        ? 'The Google Drive or Sheets API is not turned on for this project. The README says where to turn it on.'
+        : "This Google account can't open your tracker folder or this sheet. Check that you signed in with the right account.",
+    );
   }
-  if (response.status === 429) throw new Error('Google Sheets is busy. Wait a minute and try again.');
-  if (!response.ok) throw new Error(`Google Sheets returned an error (${response.status}).`);
+  if (response.status === 429) throw new Error('Google is busy. Wait a minute and try again.');
+  if (!response.ok) throw new Error(`Google returned an error (${response.status}).`);
   return response.json() as Promise<T>;
 }
 
@@ -205,11 +230,11 @@ export function toBatchUpdate(writes: CellWrite[]) {
 export const googleBackend: Backend = {
   async load(id) {
     const query = new URLSearchParams({ includeGridData: 'true', fields: LOAD_FIELDS });
-    return toWorkbook(await request<ApiSpreadsheet>(`${API}/${encodeURIComponent(id)}?${query}`));
+    return toWorkbook(await request<ApiSpreadsheet>(`${sheetUrl(id)}?${query}`));
   },
   async write(id, writes) {
     // One request, so an entry is saved whole or not at all.
-    await request(`${API}/${encodeURIComponent(id)}:batchUpdate`, {
+    await request(`${sheetUrl(id)}:batchUpdate`, {
       method: 'POST',
       body: JSON.stringify(toBatchUpdate(writes)),
     });
