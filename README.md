@@ -59,6 +59,18 @@ Tracker
 
 A new sheet shows up the next time you sign in or tap **Check for new sheets**.
 
+### Share it with someone
+
+1. Share the tracker folder in Google Drive with their Google account. The role you choose decides what they can do in the app:
+   - **Viewer** or **Commenter:** they see every month, chart and entry, marked **View only**, with no way to add or edit.
+   - **Editor:** they get the full app.
+2. Add the same account as a test user under **Audience** in Google Auth platform.
+3. Send them the app's address.
+
+Google enforces the role too, so a viewer can't change a sheet even outside the app. Google's sign-in window still mentions editing spreadsheets, because it asks everyone for the same permissions. If you change someone's role, they see it after they tap **Refresh**.
+
+A sheet that has its own, stricter sharing is view-only for them even if the folder isn't.
+
 ### What the app is allowed to do
 
 | | Google's permission | The app |

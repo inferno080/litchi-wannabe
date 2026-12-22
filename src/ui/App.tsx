@@ -1,4 +1,4 @@
-import { Box, Button, chakra, Container, Drawer, Flex, Grid, Heading, HStack, IconButton, Image, Stack, Text } from '@chakra-ui/react';
+import { Badge, Box, Button, chakra, Container, Drawer, Flex, Grid, Heading, HStack, IconButton, Image, Stack, Text } from '@chakra-ui/react';
 import { ChartNoAxesColumn, ChevronDown, House, List, Plus, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { googleBackend, googleReady, isSignedIn, listSheets, prepareGoogle, SignInNeeded, signIn, signOut } from '../backend/google';
@@ -11,7 +11,7 @@ import { EntryForm } from './EntryForm';
 import { Problem, Sheet } from './parts';
 import { lastSheet, rememberSheet } from './storage';
 import { toaster } from './toaster';
-import { Charts, Entries, type Filter, Home } from './Views';
+import { Charts, Entries, EntryDetails, type Filter, Home } from './Views';
 
 type Tab = 'home' | 'entries' | 'charts';
 const TABS = [
@@ -77,8 +77,13 @@ export function App() {
       if (found.some((file) => file.id === id)) await openSheet(id!);
     });
 
+  /** Checks the folder too, so a change to someone's access shows up here. */
   const refresh = () =>
-    month && run(async () => setMonth(parseMonth(await googleBackend.load(month.workbook.id))));
+    month &&
+    run(async () => {
+      setSheets(await listSheets());
+      setMonth(parseMonth(await googleBackend.load(month.workbook.id)));
+    });
 
   async function save(entryKind: Kind, draft: Draft) {
     const original = form?.original;
@@ -138,8 +143,9 @@ export function App() {
   }
 
   const expired = !signedIn;
-  const year = sheets?.find((file) => file.id === month.workbook.id)?.year;
-  const title = [month.workbook.title, year].filter(Boolean).join(', ');
+  const file = sheets?.find((f) => f.id === month.workbook.id);
+  const canEdit = file?.canEdit ?? false;
+  const title = [month.workbook.title, file?.year].filter(Boolean).join(', ');
   return (
     <Container maxW="35rem" px="5" pb="calc(7rem + env(safe-area-inset-bottom))">
       <Flex as="header" position="sticky" top="0" zIndex="docked" bg="bg.subtle" mx="-5" px="5" pt="calc(0.5rem + env(safe-area-inset-top))" pb="2" align="center" justify="space-between" gap="2">
@@ -155,6 +161,7 @@ export function App() {
       </Flex>
 
       <Stack as="main" gap="5">
+        {!canEdit && <Badge size="lg" borderRadius="full" alignSelf="start">View only</Badge>}
         {expired && (
           <HStack bg="bg.muted" borderRadius="xl" px="4" py="1" justify="space-between">
             <Text fontSize="sm">Your Google sign-in ran out.</Text>
@@ -165,6 +172,7 @@ export function App() {
         {tab === 'home' && (
           <Home
             month={month}
+            canEdit={canEdit}
             onOpen={(original) => setForm({ original })}
             onSeeAll={() => { setKind('expense'); setFilter(null); setTab('entries'); }}
           />
@@ -185,7 +193,7 @@ export function App() {
       <Grid
         as="nav"
         aria-label="Main"
-        templateColumns="repeat(3, 1fr) 1.3fr"
+        templateColumns={canEdit ? 'repeat(3, 1fr) 1.3fr' : 'repeat(3, 1fr)'}
         alignItems="center"
         gap="1"
         position="fixed"
@@ -217,10 +225,11 @@ export function App() {
             {icon}{label}
           </Button>
         ))}
-        <Button size="xl" borderRadius="xl" onClick={() => setForm({ original: null })}><Plus /> Add</Button>
+        {canEdit && <Button size="xl" borderRadius="xl" onClick={() => setForm({ original: null })}><Plus /> Add</Button>}
       </Grid>
 
-      {form && (
+      {form?.original && !canEdit && <EntryDetails entry={form.original} onClose={() => setForm(null)} />}
+      {form && canEdit && (
         <EntryForm
           month={month}
           original={form.original}
