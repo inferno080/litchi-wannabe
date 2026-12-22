@@ -1,12 +1,13 @@
 import { Button, Card, chakra, Drawer, Flex, Heading, HStack, Input, SimpleGrid, Stack, Stat, Text } from '@chakra-ui/react';
 import { X } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
-import { tableOf } from '../model/parse';
+import { type ReactNode, useRef, useState } from 'react';
+import { kindsOf, tableOf } from '../model/parse';
 import { adhocMeanings, headline, runningTotal, sum, totalBy } from '../model/stats';
 import type { Entry, Kind, Month } from '../model/types';
 import { RankedBars, RunningTotal } from './Charts';
 import { KIND_LABELS, longDate, money, moneyWhole, percent } from './format';
 import { Sheet, Switcher } from './parts';
+import { useSlideIn } from './swipe';
 
 export interface Filter {
   field: 'category' | 'account' | 'spentFor';
@@ -198,8 +199,10 @@ interface EntriesProps {
 export function Entries({ month, kind, filter, onKind, onClearFilter, onOpen }: EntriesProps) {
   const [query, setQuery] = useState('');
   const all = tableOf(month, kind)?.entries ?? [];
-  const kinds = (['expense', 'income', 'adhoc'] as const).filter((k) => tableOf(month, k));
+  const kinds = kindsOf(month);
   const adhoc = kind === 'adhoc';
+  const list = useRef<HTMLDivElement>(null);
+  useSlideIn(list, kinds.indexOf(kind));
   const needle = query.trim().toLowerCase();
   const shown = all.filter(
     (e) =>
@@ -224,38 +227,40 @@ export function Entries({ month, kind, filter, onKind, onClearFilter, onOpen }: 
           onChange={onKind}
         />
       )}
-      <Input
-        type="search"
-        size="lg"
-        bg="bg"
-        borderRadius="xl"
-        aria-label="Search entries"
-        placeholder="Search entries"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <HStack justify="space-between" minH="10">
-        <Text>{shown.length} {shown.length === 1 ? 'entry' : 'entries'}, {adhoc ? `${money(Math.abs(total))} ${total < 0 ? 'off' : 'added to'} the carry over` : money(total)}</Text>
-        {filter && (
-          <Button variant="subtle" borderRadius="full" aria-label={`Clear filter: ${filter.value}`} onClick={onClearFilter}>
-            {filter.value} <X />
-          </Button>
-        )}
-      </HStack>
-      {ordered.map(([date, entries]) => (
-        <section key={date}>
-          {!adhoc && (
-            <Flex justify="space-between" color="fg.muted" fontSize="sm" mb="2">
-              <Heading as="h2" size="sm" fontWeight="500">{date ? longDate(date) : 'No date'}</Heading>
-              <Text>{money(sum(entries))}</Text>
-            </Flex>
+      <Stack ref={list} gap="5">
+        <Input
+          type="search"
+          size="lg"
+          bg="bg"
+          borderRadius="xl"
+          aria-label="Search entries"
+          placeholder="Search entries"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <HStack justify="space-between" minH="10">
+          <Text>{shown.length} {shown.length === 1 ? 'entry' : 'entries'}, {adhoc ? `${money(Math.abs(total))} ${total < 0 ? 'off' : 'added to'} the carry over` : money(total)}</Text>
+          {filter && (
+            <Button variant="subtle" borderRadius="full" aria-label={`Clear filter: ${filter.value}`} onClick={onClearFilter}>
+              {filter.value} <X />
+            </Button>
           )}
-          <Card.Root borderRadius="2xl" borderWidth="0">
-            <Card.Body px="5" py="1"><EntryList entries={entries} onOpen={onOpen} note={adhoc ? adhocNote(month) : undefined} /></Card.Body>
-          </Card.Root>
-        </section>
-      ))}
-      {!shown.length && <Empty>{all.length ? 'No entries match. Try another search or clear the filter.' : 'No entries yet.'}</Empty>}
+        </HStack>
+        {ordered.map(([date, entries]) => (
+          <section key={date}>
+            {!adhoc && (
+              <Flex justify="space-between" color="fg.muted" fontSize="sm" mb="2">
+                <Heading as="h2" size="sm" fontWeight="500">{date ? longDate(date) : 'No date'}</Heading>
+                <Text>{money(sum(entries))}</Text>
+              </Flex>
+            )}
+            <Card.Root borderRadius="2xl" borderWidth="0">
+              <Card.Body px="5" py="1"><EntryList entries={entries} onOpen={onOpen} note={adhoc ? adhocNote(month) : undefined} /></Card.Body>
+            </Card.Root>
+          </section>
+        ))}
+        {!shown.length && <Empty>{all.length ? 'No entries match. Try another search or clear the filter.' : 'No entries yet.'}</Empty>}
+      </Stack>
     </>
   );
 }
